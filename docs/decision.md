@@ -1,0 +1,110 @@
+# OnlyYou: decisions
+
+Each entry: Context · Options · Decision · Scaling · Revisit when.
+Status is **Accepted** (you approved) or **Proposed** (waiting for your yes). On 2026-12-11 you accepted every recommendation below ("use the recommended").
+
+---
+
+## D-001: Stack (2026-12-11) · Accepted
+**Context:** you chose it.
+**Decision:** Next.js + NestJS + PostgreSQL + Drizzle. Same base as FeePay, so auth, config and test harness patterns carry over.
+
+## D-002: Three processes: web, api, worker (2026-12-11) · Accepted
+**Context:** OCR (seconds of CPU per page) and embeddings (model in memory) must not block HTTP or WebSocket traffic.
+**Options:** (a) one process; (b) api + worker; (c) a separate service for OCR.
+**Decision:** (b). The worker uses `NestFactory.createApplicationContext` (no HTTP).
+**Revisit when:** OCR load needs its own machine.
+
+## D-003: Redis Cloud for cache, rate limits, queues, Socket.IO adapter, presence (2026-12-11) · Accepted
+**Context:** FeePay used in-memory cache (only correct with one instance). Here chat across instances needs Redis anyway, and you asked for caching "considering the use case".
+**Options:** (a) in-memory cache + Redis for queues; (b) **Redis for all shared state**; (c) PostgreSQL for everything (pg-boss, LISTEN/NOTIFY).
+**Decision:** (b). One free Redis Cloud database, `maxmemory-policy noeviction`, every cache key with a TTL, key prefixes per concern (`c:`, `rl:`, `bull:`, `io:`).
+**Complexity cost:** Redis down = chat and rate-limited routes down (fail closed). Free plan ~30 MB.
+**Shared with FeePay (your call, 2026-12-11):** both learning projects use the same Redis Cloud database. Every OnlyYou key, BullMQ queue and Socket.IO channel starts with `REDIS_PREFIX=os` (tests: `oy-test`), so neither app can read or delete the other's keys. Never run `FLUSHDB`; tests delete only `oy-test:*`. The 30 MB is now shared.
+**Revisit when:** memory > 70% → split cache into a second Redis with `allkeys-lru`.
+
+## D-004: Files: Cloudinary `type: authenticated` + signed upload from the browser (2026-12-11) · Accepted
+**Context:** must be "signed, from the frontend, private". Photos must never leak; blind-date photos must stay blurred.
+**Options:**
+- (a) **Cloudinary authenticated**: signed direct upload, signed delivery URLs whose signature covers the transformation (blur, resize, face crop) → server-enforced blur, thumbnails for free, PDF page → image for OCR. You already have an account. Caveat: signed URLs do not expire on the free plan (expiring tokens are a paid add-on); they are unguessable and per-asset, and deleting the asset kills them.
+- (b) Supabase Storage private bucket: signed upload URLs + **expiring** signed download URLs, free, no card. No free image transformations (blur/thumbnail must be done by us with `sharp` in the worker).
+- (c) Cloudflare R2 presigned PUT/GET: expiring, cheap, but needs a card and has no transformations.
+**Decision:** (a). If you want hard expiry on photo URLs, pick (b).
+**Shared with FeePay (your call, 2026-12-11):** same Cloudinary account; OnlyYou signs uploads only into `CLOUDINARY_FOLDER=onlyyou`, and cleanup jobs only delete inside that folder.
+**Revisit when:** a URL leaks in practice, or we move to a paid plan.
+
+## D-005: Password + one-time email OTP (2026-12-11) · Accepted
+**Options:** (a) password, OTP only to verify the email and reset the password; (b) passwordless OTP on every login.
+**Decision:** (a). (b) sends an email on every login and would burn the free Brevo quota (300 emails/day). argon2id for hashes.
+**Email transport:** the Brevo transactional API (`BREVO_API_KEY`, verified sender `BREVO_SENDER_EMAIL`), called with plain `fetch` from the worker. No SMTP, no SDK.
+
+## D-006: SUST email domain rule (2026-12-11) · Accepted
+**Context:** you said `@sust.edu`. Students usually have `…@student.sust.edu`; teachers/staff have `…@sust.edu`.
+**Options:** (a) exactly `@sust.edu`; (b) `@sust.edu` **and** `@student.sust.edu`; (c) any subdomain of `sust.edu`.
+**Decision:** (b), an allow-list in env (`ALLOWED_EMAIL_DOMAINS=sust.edu,student.sust.edu`), compared on the part after the last `@`, lower-cased.
+
+## D-007: Discover order and cursor (2026-12-11) · Accepted
+**Options:** (a) newest first, keyset on `(created_at, id)`; (b) last active first (unstable: the sort key changes while you scroll → duplicates); (c) daily shuffle `md5(id || today)` (fun and fair, but no index; fine below ~10k users).
+**Decision:** (a) now; (c) as a later "shuffle" toggle.
+
+## D-008: pgvector on Neon, two vectors per user (2026-12-11) · Accepted
+**Context:** best match must compare *my preferences* with *their details* (and the reverse).
+**Options:** (a) one vector per user (who I am + what I want mixed: "I like football" and "I want someone who likes football" look the same, but the meaning differs); (b) **two vectors: self and seeking**; (c) a separate vector DB (Pinecone/Qdrant).
+**Decision:** (b) in PostgreSQL with pgvector (Neon supports it; Drizzle has a `vector` column type and `cosineDistance`). Filters and vectors in one SQL query, one source of truth.
+
+## D-009: Embeddings run locally in the worker with transformers.js (2026-12-11) · Accepted
+**Options:** (a) **`@huggingface/transformers` with `Xenova/all-MiniLM-L6-v2` (384 dims)**: small (~25 MB quantized), fast on CPU, no key, English only; (b) the same library with `Xenova/paraphrase-multilingual-MiniLM-L12-v2` (384 dims, ~120 MB, understands Bangla too); (c) Google Gemini embeddings (free tier, needs `GEMINI_API_KEY`); (d) OpenAI `text-embedding-3-small` (paid key).
+**Decision:** (a), chosen by you (`EMBEDDING_PROVIDER=transformers`, `TRANSFORMER_MODEL=Xenova/all-MiniLM-L6-v2`). Pipeline `feature-extraction` with `pooling: 'mean', normalize: true`, so cosine = dot product. The model downloads from Hugging Face on first run and is cached in `MODEL_CACHE_DIR`. All code goes through one `embed(texts)` function.
+**Known limit:** Bangla-script text embeds poorly (Banglish in Latin letters is so-so). Because both (a) and (b) are 384 dims, switching to (b) is a one-line env change plus a re-embed job; no migration.
+**Revisit when:** many profiles are written in Bangla, or match quality is poor in testing.
+
+## D-010: PDF field extraction: rules first, LLM optional (2026-12-11) · Accepted
+**Options:** (a) regex + labelled sections (free, predictable, weak on free-form CVs); (b) send OCR text to an LLM (Gemini free tier / Claude) to return JSON (much better, needs a key, sends personal data to a third party); (c) both: rules, then LLM only if the user ticks "use AI to read my PDF".
+**Decision:** (a) in C4; (c) later if you want it.
+
+## D-011: WebSocket auth with a short ticket (2026-12-11) · Accepted
+**Context:** the browser calls the api through the Next.js proxy (same origin, cookies), but Next rewrites don't carry WebSockets reliably.
+**Options:** (a) socket sends the access cookie cross-origin (needs CORS credentials, breaks if api is on another site); (b) **`POST /api/realtime/ticket` → random 60 s single-use ticket in Redis → `io(WS_URL, {auth: {ticket}})`**; (c) put the JWT in the socket query string (ends up in logs).
+**Decision:** (b).
+
+## D-012: Shots are anonymous until mutual (2026-12-11) · Accepted
+**Context:** you said a double click "will send an interested notification to that user". Showing who shot can feel pushy and invites harassment on a small campus.
+**Options:** (a) notification names the sender; (b) **"Someone from SUST shot their shot at you 👀"**, the name is revealed only on a match; (c) (b) + a hint ("someone from CSE").
+**Decision:** (b).
+
+## D-013: Chat only after a match (2026-12-11) · Accepted
+**Decision:** chat opens only for matched pairs; unmatch or block closes it for both. Stops unsolicited messages, the #1 problem on dating apps.
+
+## D-014: Soft delete and hard purge (2026-12-11) · Accepted
+**Decision:** admin delete and "delete my account" set `deleted_at` (hidden everywhere, sessions revoked, restorable 30 days). After 30 days the scheduler anonymises the profile and deletes photos from Cloudinary; reports and audit rows stay (needed for safety history).
+
+## D-015: Audit log is append-only in the database (2026-12-11) · Accepted
+**Decision:** a trigger raises on UPDATE/DELETE of `audit_logs`; the row is written in the same transaction as the action, so there is never an action without a log or a log without an action.
+
+## D-016: Env files per app (2026-12-11) · Accepted
+**Decision:** same as FeePay: `backend/.env` (all secrets, api + worker), `frontend/.env.local` (only `API_URL` and `NEXT_PUBLIC_WS_URL`, no secrets). Only `.env.example` files are committed.
+
+## D-017: UI kit: shadcn/ui (Base UI) + shadcn-table + motion (2026-12-11) · Accepted
+**Context:** you asked for proper animation, skeletons, loading states and shadcn/ui, especially its table (shadcn-table).
+**Options for the shadcn base:** (a) **Base UI** (shadcn default, same as FeePay); (b) Radix UI; (c) React Aria.
+**Decision:** (a). shadcn-table is a registry item copied into `frontend/components/ui/shadcn-table/` (installed from `https://www.shadcn-table.com/r/base/shadcn-table.json`); it is used for **every table** (admin users, reports, audit log, demography breakdowns, job runs). Animations with `motion` (Framer Motion): page transitions, card enter/exit, the profile ring, "It's a match!" burst, the best-match radar. `sonner` for toasts.
+**Rules (apply to every page):**
+1. Every route has a `loading.tsx` with a **skeleton shaped like the real content** (no lone spinners).
+2. Every list has three states: skeleton, empty (a funny illustration + one action), error (plain sentence + Retry).
+3. Every button that calls the server shows a pending state (spinner inside the button, disabled) and a toast on success/failure.
+4. Animations respect `prefers-reduced-motion` (`MotionConfig reducedMotion="user"`), last ≤ 300 ms for UI and never block input.
+5. Tables load server-side pages (manual pagination/sorting) with the table's built-in loading skeleton.
+**Revisit when:** never for this project.
+
+## D-018: Recommended extra features are in scope (2026-12-11) · Accepted
+**Context:** you said "use the recommended feature too".
+**Decision:** these are part of the spec and the plan: Rizz-level ring label · 20 shots/day · blind-date blur until 10 messages each · hide my department · pause profile (ghost mode) · block and unmatch · auto-hide after 3 reports · admins can't read chats (reported message copied) · icebreakers in chat · birthday ping to matches · weekly nudge email · Cupid drop (daily best matches) · photo suggestion from the PDF (face crop) as the last item of C4.
+
+## D-019: Neon project and test database (2026-12-11) · Accepted
+**Decision:** dev data in database `neondb`, tests in `neondb_test` (created 2026-12-11, same Neon project). Both URLs use `sslmode=verify-full` with channel binding enabled in the pool. pgvector 0.8.7 is available on this Neon project (PostgreSQL 18.7).
+
+## D-020: Refresh tokens and secure cookies (2026-12-11) · Proposed
+**Context:** you asked for refresh tokens and HTTPS cookies.
+**Decision:** short access JWT (15 min, cookie `oy_at`, `Path=/`) + opaque refresh token (7 days, cookie `oy_rt`, `Path=/api/auth`, only its SHA-256 stored), rotated on every refresh, reuse of a revoked token revokes the family. All cookies `HttpOnly; Secure; SameSite=Lax`, host-only; `__Host-` prefix in production. Production is HTTPS-only with HSTS. CSRF: SameSite=Lax + JSON-only + Origin check.
+**Why not localStorage:** any XSS could read and steal the token for days.
+**Revisit when:** the api moves to a different site than the web app (then SameSite=None + CSRF token).

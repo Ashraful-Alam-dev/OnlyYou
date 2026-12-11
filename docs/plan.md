@@ -1,0 +1,197 @@
+# OnlyYou: plan
+
+**C0 + 8 commits.** Each commit is one working step: it builds, and all its tests pass. The assistant never commits; you commit and then say "committed".
+
+Each commit has **Goals** (what we build), **UI** (pages, with skeleton / empty / error / pending states, D-017) and **Verification** (facts that can be checked). Tick a box when its check passes.
+
+Status values: `not started` · `in progress` · `ready for commit` · `committed`
+
+> **Review gate (2026-12-11):** development is paused. Nothing after C1 starts until you approve this plan.
+
+---
+
+## C0. Environment (`ready for commit`)
+**Goals**
+- `OnlyYou/` is its own git repository (branch `main`), not part of the Documents / java practice repo.
+- Docs: `README.md`, `docs/spec.md`, `docs/plan.md`, `docs/system_design.md`, `docs/decision.md`, `docs/learning.md`.
+- `.gitignore`, `.gitattributes`, `backend/.env.example`, `frontend/.env.example`; real `backend/.env` and `frontend/.env.local` (git-ignored).
+- Ports **3100** (web) and **4100** (api), so OnlyYou runs next to FeePay (3000/4000).
+
+**Verification**
+- [x] `git rev-parse --show-toplevel` inside `OnlyYou` prints the `OnlyYou` folder.
+- [x] Neon (`neondb` + `neondb_test`), Redis Cloud and Cloudinary (shared with FeePay), Brevo key and verified sender, JWT secret: all in `backend/.env`.
+
+---
+
+## C1. Foundation: skeleton, config, schema, health, UI kit (`ready for commit`)
+**Goals**
+- `backend/`: NestJS with two entry points (`main.ts` = api, `worker.ts` = worker). *(done)*
+- Config validates every env var at start-up; a bad or missing value stops the process with exit code 1. *(done)*
+- Drizzle schema for all 18 tables ([system_design.md §5](system_design.md#5-database)); migrations `0000_extensions` (citext, vector), `0001_init`, `0002_audit_append_only` (trigger). *(done, applied to both databases)*
+- `RedisService` with the `oy:` key prefix and cache-aside helpers. *(done)*
+- `GET /api/health` → PostgreSQL, pgvector, Redis, Cloudinary. *(done)*
+- `profileCompletion()` + Rizz label (used by seed now, ring in C3). *(done)*
+- Seed: 1 admin + 40 SUST students, safe to run twice, `--fresh` empties dev data. *(done)*
+- `frontend/`: Next.js 16.5 (cacheComponents), shadcn/ui (Base UI), **shadcn-table**, `motion`, `sonner`, `next-themes`, rose theme, `/api/*` proxy to the api. *(done)*
+- Pages: landing (floating hearts, animated profile ring demo, staggered feature cards), `/status` (shadcn-table, Suspense skeleton, `loading.tsx`, `error.tsx` with Retry, "Check again" pending button + toast), funny 404. *(done)*
+
+**Verification**
+- [x] Unit tests: 9 pass (env validation, completion).
+- [x] Integration tests: 8 pass on `neondb_test` (health, citext email, 18+ check, phone check, match pair order, append-only audit, pgvector).
+- [x] API on 4100 answers `/api/health` all `up`; worker boots; bad env var → exit 1.
+- [x] Seed run twice → 40 users created, then 0.
+- [x] Frontend type-checks.
+- [x] `npm run lint` and `npm run build` pass (`/` static, `/status` partial prerender).
+- [x] `/status` shows the skeleton, then the table, in the browser; "Check again" shows skeleton rows + a toast; dark mode works; `/api/health` also works through the web proxy on 3100.
+
+---
+
+## C2. Auth: sign up, email OTP, sessions with refresh tokens, secure cookies, rate limits (`not started`)
+**Goals**
+- `POST /auth/signup` {name, email, dob, phone?, password}: email domain in `ALLOWED_EMAIL_DOMAINS` (D-006), age ≥ 18, phone `01[3-9]XXXXXXXX`, password ≥ 8. Creates `users` + `profiles`, unverified.
+- **Email OTP**: 6 digits, 10 min, stored as a hash, 5 attempts, sent by the worker through the Brevo API. `POST /auth/verify-email`, `POST /auth/resend-otp` (1/min, 5/hour).
+- **Sessions (D-020)**:
+  - **Access token**: JWT, 15 min, claims `sub`, `role`, `sid` (family id). Cookie `oy_at`.
+  - **Refresh token**: 32 random bytes (base64url), 7 days, only its **SHA-256** in `refresh_tokens`. Cookie `oy_rt`, `Path=/api/auth` so no other request carries it.
+  - **Rotation**: every `POST /auth/refresh` revokes the old token and issues a new one in the same family (one transaction, `SELECT … FOR UPDATE` on the token row so two tabs refreshing at once don't both win).
+  - **Reuse detection**: a revoked token used again → the whole family is revoked (someone kept a copy) + audit row `auth.refresh_reuse`.
+  - **Logout** revokes the family; **logout everywhere** revokes all families of the user; password reset and suspension revoke all families.
+  - The web app renews silently: a Next.js route handler `app/api/auth/renew` calls refresh when the access token expires and retries the request once.
+- **Cookies**: `HttpOnly`, `Secure`, `SameSite=Lax`, `Path` set per cookie, no `Domain` (host-only). In production the names get the `__Host-` prefix (`__Host-oy_at`), which the browser only accepts with `Secure`, `Path=/` and no `Domain`. `Secure` cookies are allowed on `http://localhost` by Chrome, Firefox and Edge, so dev and prod use the same flags.
+- **HTTPS**: production runs behind HTTPS only (api and web on the same site), `Strict-Transport-Security: max-age=31536000; includeSubDomains`, HTTP → HTTPS redirect. Optional local HTTPS with `next dev --experimental-https` to test exactly like production.
+- **CSRF**: `SameSite=Lax` + every state-changing route only accepts `application/json` + an `Origin` check against `WEB_ORIGIN`.
+- Forgot password: `POST /auth/forgot` (always 200, no account probing) → OTP → `POST /auth/reset`.
+- Guards: `AuthGuard` (default on, `@Public()` to skip), `VerifiedGuard`, `NotSuspendedGuard`, `RolesGuard('admin')`.
+- Redis sliding-window rate limits: signup 5/hour/IP, login 5/15 min per IP+email, OTP verify 5 per code, forgot 3/hour.
+- Audit rows: login success/fail, logout, refresh reuse, password reset.
+
+**UI**: `/signup`, `/verify` (6 boxes, auto-advance, resend countdown), `/login`, `/forgot`, `/reset`. Every form: field errors inline, submit button with spinner, toast on result, shake animation on wrong OTP.
+
+**Verification**
+- [ ] `x@gmail.com`, `x@sust.edu.fake.com` rejected; `@student.sust.edu` and `@sust.edu` accepted; age 17 rejected.
+- [ ] Wrong OTP 5× → code dead; expired OTP rejected; only the hash is in the DB.
+- [ ] Cookie flags checked in tests: `HttpOnly`, `Secure`, `SameSite=Lax`, refresh cookie `Path=/api/auth`.
+- [ ] Refresh rotates; old token reused → 401 and every token of that family revoked.
+- [ ] Two parallel refreshes with the same token → exactly one succeeds.
+- [ ] Expired access token → web renews silently, user stays logged in.
+- [ ] 6th login in 15 min → 429 with `Retry-After`.
+- [ ] POST with a foreign `Origin` → 403.
+
+---
+
+## C3. Profile, privacy, signed private uploads, profile ring (`not started`)
+**Goals**
+- `GET/PATCH /me/profile`; `GET /users/:id` returns a **public view** through one function `toPublicProfile(profile, viewer, relation)` (age not dob; phone/email by visibility).
+- Completion stored on every profile change; ring data returned per group.
+- Settings: phone/email visibility, **pause profile** (ghost mode), **hide my department**.
+- Upload flow: `POST /uploads/sign` → browser uploads straight to Cloudinary (`type: authenticated`, folder `onlyyou/`) → `POST /uploads/confirm` (verify Cloudinary signature, size ≤ 5 MB, jpg/png/webp) → photo `ready`. 1 profile + 4 extra, reorder, delete.
+- Signed delivery URLs (thumb / full / **blurred** for blind-date) cached in Redis 50 min.
+- Profile cache `profile:{id}` 10 min, deleted after update commits.
+
+**UI**: `/onboarding` (big animated ring, tap an arc → jump to section, Rizz label), `/me/edit` (sections with save buttons), photo grid (drag to reorder, upload progress bar per tile, skeleton tiles), `/me/settings`.
+
+**Verification**
+- [ ] Phone with `only_me` never appears to a stranger or match; `matches` shows it only to matches.
+- [ ] Forged signature, 20 MB file and a 6th photo are rejected.
+- [ ] A photo URL without a valid signature (or with the blur removed) returns 401 from Cloudinary.
+- [ ] Ring numbers match `profileCompletion()`.
+
+---
+
+## C4. PDF autofill: worker queues, OCR, suggestions (`not started`)
+**Goals**
+- BullMQ in the worker: queues `ocr`, `embeddings`, `mail`, `notifications`, `scheduled` (prefix `os`). Mail moves here from C2's direct call.
+- PDF signed upload (≤ 5 MB) → `pdf_imports` → `ocr` job: `unpdf` text; if < 50 chars, pages 1–3 rasterized by Cloudinary → `tesseract.js` (eng+ben) → field extractor → `suggestions`.
+- **Photo suggestion from PDF** (face crop) offered as profile photo.
+- Reconciliation on worker start.
+
+**UI**: upload dropzone, animated "reading your PDF" steps (uploading → reading → done), review screen with accept/edit per field.
+
+**Verification**
+- [ ] Text PDF and scanned PDF fixtures give name, email, phone suggestions.
+- [ ] Fake `.pdf` rejected; only 3 pages read.
+- [ ] Job run twice → one suggestion set; nothing written until the user accepts.
+
+---
+
+## C5. Discover: lists, cursor pagination, shots, matches, notifications, block (`not started`)
+**Goals**
+- `GET /discover?objective=&cursor=&limit=20`: mutual gender + age, active, verified, not paused/hidden, not blocked either way, **hide-my-department** respected, ≥ 60% + profile photo. Keyset on `(created_at, user_id)`.
+- EXPLAIN before/after in `learning.md`.
+- `POST /interests/:userId`: 20/day (Redis counter, Dhaka midnight), idempotent, advisory lock on the pair, mutual → match.
+- Anonymous shot notification until mutual (D-012); `GET /notifications` (cursor), unread counter.
+- Block, unmatch.
+
+**UI**: objective tabs, infinite scroll with skeleton cards, cards animate in, click = profile / double-click or ❤️ = shot (heart burst animation), "It's a match!" modal with confetti, notification bell with badge, empty state "Everyone's in class. Try another tab."
+
+**Verification**
+- [ ] Gender and age filters hold both ways; hidden department works.
+- [ ] 100 users paged with 20 inserts in between → no duplicates, no gaps.
+- [ ] Two simultaneous mutual shots → exactly one match.
+- [ ] 21st shot → 429; blocked users vanish everywhere.
+
+---
+
+## C6. Find your best match: embeddings + pgvector (`not started`)
+**Goals**
+- `profileToText()` self/seeking texts; numbers go to SQL, not vectors.
+- `embeddings` job (debounced 30 s), `Xenova/all-MiniLM-L6-v2`, `source_hash` skips unchanged text.
+- `POST /match/best`: hard filters → top 200 by `seek_vec <=> self_vec` (HNSW) → rerank → top 10 with % and reason chips.
+- Cache `bestmatch:{id}` 30 min; 5 fresh searches/hour.
+
+**UI**: radar animation over a campus map + rotating funny lines (min 2.5 s), result cards flip in with compatibility % counting up.
+
+**Verification**
+- [ ] Seeded football pair rank each other top 3.
+- [ ] Hard filters hold with identical vectors.
+- [ ] Bio edit re-embeds once; no edit, no embed.
+- [ ] Second search within 30 min served from cache.
+
+---
+
+## C7. Chat: WebSocket (`not started`)
+**Goals**
+- Socket.IO on the api + Redis adapter; auth by a 60 s single-use **WS ticket** (D-011) issued only to a valid access-token session.
+- Events: `message:send` (ack, `clientId`), `message:new`, `message:read`, `typing`, `presence`, `notification:new`.
+- Matched, non-blocked, non-suspended only; 10 msgs / 5 s; 2,000 chars.
+- History with keyset pagination; **icebreakers**; **blind-date photo unblur** after 10 messages each.
+- Session revoked (logout, suspension) → sockets of that user disconnected.
+
+**UI**: `/chat` list with skeleton rows and unread dots, `/chat/[matchId]` bubbles animate in, typing dots, optimistic send with retry icon, "photos unlocked 🔓" moment.
+
+**Verification**
+- [ ] Two browsers chat live; reconnect keeps full history.
+- [ ] Same `clientId` twice → one message.
+- [ ] Unmatched/blocked send → error ack, nothing stored.
+- [ ] Two api instances (4100, 4101) still chat.
+- [ ] Logout in one tab disconnects that user's socket.
+
+---
+
+## C8. Safety and admin: reports, suspend, soft delete, audit, scheduler, dashboard (`not started`)
+**Goals**
+- `POST /reports` (message reports keep a copy); 3 distinct reporters in 24 h → auto-hide + admin notified.
+- Admin API + `/admin`: demography, pairs and messages per day, report queue, user search, suspend/lift, soft delete/restore, audit log.
+- `AuditService.log()` in the same transaction as each action.
+- Suspension/soft delete: all refresh-token families revoked, sockets disconnected, hidden everywhere.
+- Scheduler: reconcile, lift suspensions, orphan uploads, stats snapshot, purge, 30-day hard delete, **Cupid drop**, **birthday ping**, **weekly nudge email**; `job_runs` makes each safe to run twice.
+
+**UI**: every admin table is **shadcn-table** with server-side pagination, sorting, filters and its loading skeleton; demography charts; confirm dialogs for suspend/delete with reason field.
+
+**Verification**
+- [ ] Suspended user: login → 403 with reason; refresh fails; socket kicked; gone from lists.
+- [ ] Soft delete restore within 30 days; purge anonymises after.
+- [ ] `UPDATE audit_logs` fails in the DB.
+- [ ] Each job run twice → effect once.
+- [ ] Non-admin → 403 on every `/admin/*` route.
+
+---
+
+## Plan change log
+| Date | Change | Approved by |
+|---|---|---|
+| 2026-12-11 | Plan created: C0 environment + 8 commits | User |
+| 2026-12-11 | Recommended decisions and extra features accepted (D-006, D-012, D-017, D-018) | User |
+| 2026-12-11 | Ports moved to 3100/4100 (FeePay uses 3000/4000) | — |
+| 2026-12-11 | C2 expanded: refresh-token rotation + reuse detection, Secure/HttpOnly cookies, HTTPS, CSRF (D-020) | (waiting for review) |
+| 2026-12-11 | Development paused after C1 for plan review | User |

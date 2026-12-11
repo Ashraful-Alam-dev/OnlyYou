@@ -1,0 +1,55 @@
+# OnlyYou 💘
+
+A funny, safe dating app **only for SUST** students. Sign up with your `@sust.edu` email, fill your profile ring, shoot your shot with a double click, and chat when it's mutual.
+
+> This file describes the project **as of the latest commit**.
+
+## Current state
+**C0 (environment) and C1 (foundation) are ready for commit.** Development is paused after C1 for plan review; D-020 (refresh tokens and cookies, for C2) is still **Proposed**.
+
+## What works
+- **API** (`backend`, port 4100): validates every env var at start-up (a bad value exits with code 1); `GET /api/health` checks PostgreSQL, pgvector, Redis and Cloudinary.
+- **Worker** (`backend`, no HTTP): boots with the scheduler (Asia/Dhaka); real jobs arrive in C4.
+- **Database**: 18 tables on Neon with pgvector + citext; the database itself rejects under-18 profiles, bad phone numbers, duplicate emails in any case, a match stored twice, and any change to the audit log.
+- **Seed**: 1 admin (`admin@sust.edu`) + 40 SUST students; passwords are the `SEED_*` values in `backend/.env`.
+- **Web** (`frontend`, port 3100): shadcn/ui (Base UI) + shadcn-table + motion; landing page with an animated profile ring, `/status` page with a shadcn-table, skeleton loading, error retry and toasts; dark mode.
+- **Tests**: 9 unit + 8 integration tests against `neondb_test` and Redis (`oy-test:` prefix).
+
+## Planned features
+- Sign up: name, SUST email (OTP verified), date of birth (18+), phone (optional).
+- Profile ring that guides you to 100%; PDF upload with OCR autofill; 1 + 4 private photos.
+- Discover by objective (long term · casual · blind date) with cursor pagination; click = profile, double click = shot.
+- Mutual shots → match → real-time chat (WebSocket).
+- **Find your best match**: semantic search (pgvector) with a radar loading screen.
+- Report, block, unmatch.
+- Admin: demography, pairs, reports, suspend, soft delete, audit log.
+
+## Stack
+Next.js · NestJS (api + worker) · PostgreSQL on Neon + pgvector + Drizzle · Redis Cloud (cache, rate limits, BullMQ, Socket.IO adapter) · Cloudinary (private, signed uploads) · tesseract.js · transformers.js · Socket.IO · Jest.
+Only Node.js (22+) is installed locally; everything else is hosted.
+
+## Accounts and keys
+| Service | Needed? | What to put in `backend/.env` | Free plan | Where |
+|---|---|---|---|---|
+| **Neon** (PostgreSQL + pgvector) | Yes, **still to do** | `DATABASE_URL`, `TEST_DATABASE_URL` | 0.5 GB | neon.tech → new project `onlyyou`, make 2 databases (`onlyyou`, `onlyyou_test`) |
+| **Redis Cloud** | Yes | `REDIS_URL` | 30 MB | **Done**: reused from FeePay; keys prefixed `oy:` so the two apps never collide |
+| **Cloudinary** | Yes | `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | 25 credits | **Done**: reused from FeePay; files only under the `onlyyou/` folder |
+| **Brevo** (email API) | Yes (email OTP) | `BREVO_API_KEY`, `BREVO_SENDER_EMAIL`, `BREVO_SENDER_NAME` | 300 emails/day | **Done**: key works, sender `2022831006@student.sust.edu` is verified |
+| JWT secret | **Done** (generated into `backend/.env`) | `JWT_ACCESS_SECRET` | — | `node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"` |
+| Embedding model | **No key** | `EMBEDDING_PROVIDER=transformers`, `TRANSFORMER_MODEL=Xenova/all-MiniLM-L6-v2` | — | Downloads from Hugging Face on first worker run (~25 MB quantized) |
+| OCR (tesseract.js) | **No key** | — | — | Downloads `eng` + `ben` language data on first run |
+| Gemini API | Optional | `GEMINI_API_KEY` | free tier | Only if you switch embeddings (D-009) or add AI PDF reading (D-010) |
+
+URLs: `WEB_ORIGIN=http://localhost:3100` (backend), `API_URL=http://localhost:4100` and `NEXT_PUBLIC_WS_URL=http://localhost:4100` (frontend). No other URLs are needed for local development.
+
+## Run it
+1. Env files: `backend/.env` and `frontend/.env.local` already exist (git-ignored). All values are filled in. OnlyYou uses ports **3100** (web) and **4100** (api) so it runs next to FeePay (3000/4000).
+2. Database once: `cd backend`, `npm install`, `npm run db:migrate`, `npm run db:seed`.
+3. Three terminals: api (`npm run start:dev`), worker (`npm run start:worker:dev`), web (`cd frontend`, `npm install`, `npm run dev`).
+
+## Docs
+- [docs/spec.md](docs/spec.md): what we build and the rules
+- [docs/plan.md](docs/plan.md): commits and their status
+- [docs/system_design.md](docs/system_design.md): architecture, flows, database, caching, scheduler, failures
+- [docs/decision.md](docs/decision.md): every decision and why
+- [docs/learning.md](docs/learning.md): what each problem taught
