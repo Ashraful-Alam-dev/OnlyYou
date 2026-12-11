@@ -135,7 +135,7 @@ Status is **Accepted** (you approved) or **Proposed** (waiting for your yes). On
 **Privacy:** never the area to strangers; never coordinates. The address adds 5 points to the profile ring.
 **Revisit when:** users ask for "within X km" — then add an opt-in, rounded location.
 
-## D-023: OTP email in C2 is a direct call from the api (2026-12-11) · Accepted
+## D-023: OTP email in C2 is a direct call from the api (2026-12-11) · Done: moved to the `mail` queue in C3
 **Context:** the plan said both "C2: sent by the worker" and "C3: mail moves to the worker from C2's direct call".
 **Options:** (a) **the api calls Brevo with `fetch` right after the sign-up transaction commits; C3 moves it to a BullMQ `mail` queue**; (b) add BullMQ in C2 just for mail.
 **Decision:** (a), chosen by you. Auth stays small; a failed send is logged and the user presses "Resend". The sign-up response does not wait on a retry loop.
@@ -162,3 +162,15 @@ Status is **Accepted** (you approved) or **Proposed** (waiting for your yes). On
 - it works one way: shooting at someone gives the sender nothing extra.
 **Safety:** block still hides everything both ways, and the 20 shots/day limit stays.
 **Revisit when:** shots are used to harass (then add a "mute shots from strangers" setting).
+
+## D-026: PDF autofill details (2026-12-11) · Proposed
+**Context:** the spec says what autofill reads, not what happens around it. Built as below; say if you want any changed.
+**Decisions:**
+- **The PDF is deleted after reading.** Once the suggestions are saved (or the third try fails), the file is removed from Cloudinary and its `uploads` row marked `deleted`. A CV is full of personal data and we only need the suggestions.
+- **At most 3 pages** (`OCR_MAX_PAGES`) are read, for text PDFs and scans alike. Limits: 5 MB, 10 PDF uploads a day per user.
+- **Suggestions offered:** name, phone, department, profession, hobbies, bio. The extractor also finds email and date of birth, but those are fixed on the account (D-024), so the review screen doesn't offer them. Fields the profile already has start unticked; empty ones start ticked; nothing changes until "Use selected".
+- **Photo from the CV:** Cloudinary crops page 1 around a face into a new private image. Only if a face is found is it offered; it becomes a photo only when ticked, and it can't push past 5 photos.
+- **Downloading the PDF** uses Cloudinary's signed API download link: new Cloudinary accounts refuse to deliver PDFs through normal URLs (a security default), while page → PNG renders still work.
+- **Progress:** the page asks `GET /me/imports/:id` every 1.5 s (2 min at most). The `ocr_done` notification over WebSocket comes with notifications in Part B.
+- **Retries:** 3 tries with backoff; a reconciler at worker start and every 5 min re-queues imports whose job was lost.
+**Revisit when:** autofill misses too much on real CVs (then the optional AI step in D-010).

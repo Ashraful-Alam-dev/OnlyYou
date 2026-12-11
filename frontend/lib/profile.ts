@@ -98,3 +98,23 @@ export const HIDE_CAMPUS_LABELS: Record<HideCampus, { label: string; hint: strin
 
 /** The ring wants labels; the api sends keys. */
 export const ringGroups = (c: Completion) => c.groups.map((g) => ({ ...g, label: GROUP_LABELS[g.key] }));
+
+/** GET /me/imports/:id: the worker's reading of a CV. Nothing is applied until the user picks. */
+export type PdfImport = {
+  id: string;
+  status: "queued" | "running" | "done" | "failed";
+  method: "text" | "ocr" | null;
+  error: string | null;
+  pagesRead: number;
+  fields: Partial<{
+    name: string;
+    email: string;
+    phone: string;
+    dob: string;
+    department: string;
+    profession: string;
+    hobbies: string[];
+    bio: string;
+  }>;
+  photo: { thumb: string; full: string } | null;
+};

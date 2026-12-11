@@ -249,7 +249,7 @@ describe('photos: signed private uploads', () => {
     expect(res.body.fields).toMatchObject({ type: 'authenticated', allowed_formats: 'jpg,png,webp', public_id: res.body.publicId });
     expect(res.body.fields.signature).toMatch(/^[0-9a-f]{40}$/);
     expect(res.body.fields).not.toHaveProperty('api_secret');
-    await send(u, 'post', '/uploads/sign', { kind: 'pdf' }).expect(400);
+    await send(u, 'post', '/uploads/sign', { kind: 'video' }).expect(400); // only photo or pdf
   });
 
   it('a forged signature is rejected and nothing is stored', async () => {

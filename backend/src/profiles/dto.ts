@@ -188,9 +188,9 @@ export class UpdateSettingsDto {
 }
 
 export class SignUploadDto {
-  /** Only photos in C2; PDFs arrive with OCR in C3. */
-  @IsIn(['photo'], { message: 'kind must be photo' })
-  kind: 'photo';
+  /** A profile photo, or a CV to read for autofill. */
+  @IsIn(['photo', 'pdf'], { message: 'kind must be photo or pdf' })
+  kind: 'photo' | 'pdf';
 }
 
 export class ConfirmUploadDto {

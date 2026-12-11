@@ -16,15 +16,15 @@ const MAX = 5;
 const MAX_BYTES = 5 * 1024 * 1024;
 const TYPES = ["image/jpeg", "image/png", "image/webp"];
 
-type Signed = { uploadUrl: string; fields: Record<string, string>; publicId: string };
-type Uploaded = { public_id: string; version: number; signature: string };
+export type Signed = { uploadUrl: string; fields: Record<string, string>; publicId: string };
+export type Uploaded = { public_id: string; version: number; signature: string };
 type Uploading = { key: string; preview: string; progress: number };
 
 /**
  * Sends the file straight to Cloudinary with the signed fields (it never passes through our
  * servers, D-004). XMLHttpRequest instead of fetch because only XHR reports upload progress.
  */
-function uploadToCloudinary(signed: Signed, file: File, onProgress: (p: number) => void): Promise<Uploaded> {
+export function uploadToCloudinary(signed: Signed, file: File, onProgress: (p: number) => void): Promise<Uploaded> {
   return new Promise((resolve, reject) => {
     const form = new FormData();
     for (const [k, v] of Object.entries(signed.fields)) form.append(k, v);
@@ -40,9 +40,9 @@ function uploadToCloudinary(signed: Signed, file: File, onProgress: (p: number) 
         /* not JSON */
       }
       if (xhr.status >= 200 && xhr.status < 300 && body.public_id) resolve(body as Uploaded);
-      else reject(new Error(body.error?.message ?? "The photo didn't upload. Please try again."));
+      else reject(new Error(body.error?.message ?? "The file didn't upload. Please try again."));
     };
-    xhr.onerror = () => reject(new Error("Can't reach the photo server. Check your internet and try again."));
+    xhr.onerror = () => reject(new Error("Can't reach the upload server. Check your internet and try again."));
     xhr.send(form);
   });
 }

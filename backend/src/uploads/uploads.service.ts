@@ -12,10 +12,13 @@ import { randomUUID } from 'node:crypto';
 import { RateLimitService } from '../common/rate-limit';
 import type { Db } from '../db/client';
 import { DB } from '../db/database.module';
-import { photos, uploads } from '../db/schema';
+import { pdfImports, photos, uploads } from '../db/schema';
+import { ImportsService } from '../imports/imports.service';
 import type { ConfirmUploadDto } from '../profiles/dto';
 import { ProfilesService, purlKeys } from '../profiles/profiles.service';
-import { CloudinaryService, MAX_PHOTO_BYTES, PHOTO_FORMATS } from './cloudinary.service';
+import { CloudinaryService, MAX_PDF_BYTES, MAX_PHOTO_BYTES, PHOTO_FORMATS, StoredImage } from './cloudinary.service';
+
+type Upload = typeof uploads.$inferSelect;
 
 /** 1 profile photo + 4 extra (spec §2). */
 export const MAX_PHOTOS = 5;
@@ -33,6 +36,7 @@ export class UploadsService {
     private readonly cloudinary: CloudinaryService,
     private readonly profiles: ProfilesService,
     private readonly limits: RateLimitService,
+    private readonly imports: ImportsService,
   ) {}
 
   /** Step 1: a pending `uploads` row with a random public id, and the signed form fields. */
@@ -54,40 +58,93 @@ export class UploadsService {
     };
   }
 
+  /** Same as a photo, for a CV to read: PDF only, 10 per day (each one costs an OCR run). */
+  async signPdf(userId: string) {
+    await this.limits.hit('pdf-sign', userId, 10, 24 * 3600);
+    const publicId = `${this.cloudinary.folder}/pdfs/${randomUUID()}`;
+    const [row] = await this.db.insert(uploads).values({ userId, kind: 'pdf', publicId }).returning({ id: uploads.id });
+    this.logger.log(`pdf upload signed ${userId} → ${publicId}`);
+    return { uploadId: row.id, publicId, maxBytes: MAX_PDF_BYTES, formats: ['pdf'], ...this.cloudinary.signPdfUpload(publicId) };
+  }
+
   /**
    * Step 3: the browser reports what Cloudinary answered. We check Cloudinary's signature on that
    * answer, then ask Cloudinary itself what it stored (size, format, private) before using it.
    */
-  async confirmPhoto(userId: string, dto: ConfirmUploadDto) {
+  async confirm(userId: string, dto: ConfirmUploadDto) {
     const [upload] = await this.db
       .select()
       .from(uploads)
-      .where(and(eq(uploads.publicId, dto.publicId), eq(uploads.userId, userId), eq(uploads.kind, 'photo')));
+      .where(and(eq(uploads.publicId, dto.publicId), eq(uploads.userId, userId)));
     if (!upload || upload.status === 'deleted') throw new NotFoundException('That upload was not found. Please try again.');
 
     if (!this.cloudinary.verifyUploadResponse(dto.publicId, dto.version, dto.signature)) {
       this.logger.warn(`forged upload signature from ${userId} for ${dto.publicId}`);
       throw new BadRequestException({ message: 'That upload could not be verified.', code: 'bad_signature' });
     }
+    return upload.kind === 'pdf' ? this.confirmPdf(userId, upload) : this.confirmPhoto(userId, upload);
+  }
 
+  private async confirmPhoto(userId: string, upload: Upload) {
     // A retried confirm (slow network) returns the same photo instead of failing.
     if (upload.status === 'ready') return this.photoResult(userId, upload.id);
 
-    const stored = await this.cloudinary.resource(dto.publicId);
-    if (!stored) throw new UnprocessableEntityException({ message: 'The photo did not arrive. Please upload it again.', code: 'not_uploaded' });
+    const stored = await this.checkStored(upload, PHOTO_FORMATS, MAX_PHOTO_BYTES, 'photo');
+    await this.attachPhoto(userId, upload, stored);
+    this.logger.log(`photo ready ${userId}: ${upload.publicId} (${stored.bytes} bytes ${stored.format})`);
+    return this.photoResult(userId, upload.id);
+  }
+
+  /**
+   * A CV: mark it ready, create the `pdf_imports` row, and queue the OCR job. The job id is
+   * `pdf-<import id>`, so a retried confirm or the reconciler can never queue the same PDF twice.
+   */
+  private async confirmPdf(userId: string, upload: Upload) {
+    if (upload.status === 'ready') {
+      const [existing] = await this.db.select().from(pdfImports).where(eq(pdfImports.uploadId, upload.id));
+      if (existing) return this.imports.view(userId, existing.id);
+    }
+    // A renamed png/docx is stored with its real format by Cloudinary, so it fails here.
+    const stored = await this.checkStored(upload, ['pdf'], MAX_PDF_BYTES, 'PDF');
+    const importId = await this.db.transaction(async (tx) => {
+      await tx
+        .update(uploads)
+        .set({ status: 'ready', bytes: stored.bytes, format: stored.format, confirmedAt: new Date() })
+        .where(eq(uploads.id, upload.id));
+      const [row] = await tx.insert(pdfImports).values({ userId, uploadId: upload.id }).returning({ id: pdfImports.id });
+      return row.id;
+    });
+    // After the commit, so the worker always finds the row it is told about.
+    await this.imports.enqueue(importId);
+    this.logger.log(`pdf ready ${userId}: ${upload.publicId} (${stored.bytes} bytes, ${stored.pages ?? '?'} pages) → import ${importId}`);
+    return this.imports.view(userId, importId);
+  }
+
+  /** What Cloudinary really stored must be private, an allowed format and small enough. */
+  private async checkStored(upload: Upload, formats: readonly string[], maxBytes: number, what: string): Promise<StoredImage> {
+    const stored = await this.cloudinary.resource(upload.publicId);
+    if (!stored) throw new UnprocessableEntityException({ message: `The ${what} did not arrive. Please upload it again.`, code: 'not_uploaded' });
     if (stored.type !== 'authenticated') {
-      await this.reject(upload.id, dto.publicId, 'not private');
+      await this.reject(upload.id, upload.publicId, 'not private');
       throw new UnprocessableEntityException({ message: 'That upload is not private.', code: 'not_private' });
     }
-    if (!(PHOTO_FORMATS as readonly string[]).includes(stored.format)) {
-      await this.reject(upload.id, dto.publicId, `format ${stored.format}`);
-      throw new UnprocessableEntityException({ message: 'Photos must be JPG, PNG or WebP.', code: 'bad_format' });
+    if (!formats.includes(stored.format)) {
+      await this.reject(upload.id, upload.publicId, `format ${stored.format}`);
+      const message = what === 'PDF' ? 'That file is not a real PDF.' : 'Photos must be JPG, PNG or WebP.';
+      throw new UnprocessableEntityException({ message, code: 'bad_format' });
     }
-    if (stored.bytes > MAX_PHOTO_BYTES) {
-      await this.reject(upload.id, dto.publicId, `${stored.bytes} bytes`);
-      throw new UnprocessableEntityException({ message: 'That photo is bigger than 5 MB.', code: 'too_big' });
+    if (stored.bytes > maxBytes) {
+      await this.reject(upload.id, upload.publicId, `${stored.bytes} bytes`);
+      throw new UnprocessableEntityException({ message: `That ${what} is bigger than 5 MB.`, code: 'too_big' });
     }
+    return stored;
+  }
 
+  /**
+   * Turns a stored private image into one of my photos, at the lowest free position. Used by
+   * confirm and by "use the face from my CV".
+   */
+  async attachPhoto(userId: string, upload: Upload, stored: Pick<StoredImage, 'bytes' | 'format'>) {
     try {
       await this.db.transaction(async (tx) => {
         // The row lock makes two parallel confirms of one user take turns, so they can't both
@@ -104,11 +161,20 @@ export class UploadsService {
         await this.profiles.recompute(tx, userId);
       });
     } catch (err) {
-      if (err instanceof ConflictException) await this.reject(upload.id, dto.publicId, 'photo limit');
+      if (err instanceof ConflictException) await this.reject(upload.id, upload.publicId, 'photo limit');
       throw err;
     }
     await this.profiles.invalidate(userId);
-    this.logger.log(`photo ready ${userId}: ${dto.publicId} (${stored.bytes} bytes ${stored.format})`);
+  }
+
+  /** The face from my CV becomes a photo. 404 if the import found none; repeat calls return it. */
+  async photoFromImport(userId: string, importId: string) {
+    const photo = await this.imports.suggestedPhoto(userId, importId);
+    const [upload] = photo
+      ? await this.db.select().from(uploads).where(and(eq(uploads.id, photo.uploadId), eq(uploads.userId, userId)))
+      : [];
+    if (!upload || upload.status === 'deleted') throw new NotFoundException('No photo was found on that PDF.');
+    if (upload.status !== 'ready') await this.attachPhoto(userId, upload, { bytes: upload.bytes ?? 0, format: upload.format ?? 'jpg' });
     return this.photoResult(userId, upload.id);
   }
 
@@ -162,7 +228,7 @@ export class UploadsService {
   }
 
   /** A bad upload: mark it deleted and remove the file from Cloudinary. */
-  private async reject(uploadId: string, publicId: string, why: string) {
+  async reject(uploadId: string, publicId: string, why: string) {
     this.logger.warn(`upload rejected ${publicId}: ${why}`);
     await this.db.update(uploads).set({ status: 'deleted' }).where(eq(uploads.id, uploadId));
     await this.cloudinary.destroy(publicId);

@@ -1,21 +1,13 @@
-import { Injectable, Logger, Module } from '@nestjs/common';
-import { Cron, ScheduleModule } from '@nestjs/schedule';
+import { Module } from '@nestjs/common';
+import { ScheduleModule } from '@nestjs/schedule';
 import { CoreModule } from './core.module';
+import { OcrWorkerModule } from './imports/ocr.processor';
+import { MailWorkerModule } from './mail/mail.module';
+import { queueRoot } from './queues/queues';
+import { CloudinaryModule } from './uploads/cloudinary.service';
 
-/** C1 placeholder cron: proves the scheduler runs in the worker only, in Asia/Dhaka time. */
-@Injectable()
-class HeartbeatCron {
-  private readonly logger = new Logger('Scheduler');
-
-  @Cron('0 */10 * * * *', { name: 'heartbeat', timeZone: 'Asia/Dhaka' })
-  beat() {
-    this.logger.log('worker heartbeat (real jobs arrive in C3 and C4)');
-  }
-}
-
-/** The worker process: BullMQ processors (from C3) and every cron. No HTTP. */
+/** The worker process: BullMQ processors (mail, ocr) and every cron. No HTTP. */
 @Module({
-  imports: [CoreModule, ScheduleModule.forRoot()],
-  providers: [HeartbeatCron],
+  imports: [CoreModule, ScheduleModule.forRoot(), queueRoot, CloudinaryModule, MailWorkerModule, OcrWorkerModule],
 })
 export class WorkerModule {}

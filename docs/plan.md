@@ -105,7 +105,7 @@ Old C2 + C3. One commit, built in two parts; both are done and tested.
 
 ---
 
-## C3. Finding people: PDF autofill, discover, best match (`not started`)
+## C3. Finding people: PDF autofill, discover, best match (`in progress: part A done`)
 Old C4 + C5 + C6.
 
 ### Part A. PDF autofill: worker queues, OCR, suggestions
@@ -118,9 +118,11 @@ Old C4 + C5 + C6.
 **UI**: upload dropzone, animated "reading your PDF" steps (uploading → reading → done), review screen with accept/edit per field.
 
 **Verification**
-- [ ] Text PDF and scanned PDF fixtures give name, email, phone suggestions.
-- [ ] Fake `.pdf` rejected; only 3 pages read.
-- [ ] Job run twice → one suggestion set; nothing written until the user accepts.
+- [x] Text PDF and scanned PDF fixtures give name, email, phone suggestions. Text: `test/imports.e2e-spec.ts` (real pdf-lib PDF). Scan: checked live (Cloudinary rendered the page, tesseract read it in ~2 s).
+- [x] Fake `.pdf` rejected (Cloudinary stores a renamed png as png → 422 `bad_format`, file deleted); only 3 pages read.
+- [x] Job run twice → one suggestion set (job id `pdf-<id>`, a second add is a no-op; a repeated confirm returns the same import); nothing written until the user accepts.
+- [x] Built: `mail` and `ocr` queues (the others arrive with their features), OTP email through the worker with 5 retries, CV face → photo only when ticked, PDF deleted after reading, reconciler at start + every 5 min. Details in D-026 (proposed).
+- [x] Tests: 61 unit (19 new: extractor), 84 integration (7 new). Browser: uploaded a CV on `/me/edit`, reviewed, applied 4 fields, ring 10% → 30%.
 
 ### Part B. Discover: lists, cursor pagination, shots, matches, notifications, block
 **Goals**
@@ -210,3 +212,4 @@ Old C7 + C8.
 | 2026-12-11 | Plan cut to C0 + 4 commits: C2 = old C2+C3 (accounts), C3 = old C4+C5+C6 (finding people), C4 = old C7+C8 (talking and safety). Commit numbers in all docs and comments renumbered | User |
 | 2026-12-11 | C2 part B built: `/me/profile`, `/me/settings`, `/users/:id` (privacy filter), signed uploads + photos, `/profiles/options`; details in D-024 (proposed) | — |
 | 2026-12-11 | Receivers of a shot can open the sender's profile without accepting first (D-025, replaces D-012); `GET /users/:id` relation `admirer` | User |
+| 2026-12-11 | C3 part A built: PDF autofill (mail + ocr queues, extractor, review card on `/me/edit`); details in D-026 (proposed) | — |

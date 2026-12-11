@@ -1,5 +1,7 @@
 import { Module } from '@nestjs/common';
 import { CoreModule } from './core.module';
+import { ImportsModule } from './imports/imports.service';
+import { queueRoot } from './queues/queues';
 import { AuditModule } from './audit/audit.module';
 import { AuthModule } from './auth/auth.module';
 import { HealthModule } from './health/health.module';
@@ -13,6 +15,7 @@ import { UniversitiesModule } from './universities/universities.module';
 @Module({
   imports: [
     CoreModule,
+    queueRoot,
     AuditModule,
     MailModule,
     CloudinaryModule,
@@ -21,6 +24,7 @@ import { UniversitiesModule } from './universities/universities.module';
     UniversitiesModule,
     ProfilesModule,
     UploadsModule,
+    ImportsModule,
   ],
 })
 export class AppModule {}

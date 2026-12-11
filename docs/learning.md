@@ -113,3 +113,17 @@ For every job processor, also write: (1) its side effect, (2) what makes a secon
 
 ## Note for C4: the audit log blocks hard deletes (C2 finding)
 `audit_logs.actor_id` is `ON DELETE SET NULL`, and SET NULL is an UPDATE, which the append-only trigger refuses. So `DELETE FROM users` fails for anyone with an audit row. That fits the plan (the 30-day job anonymises the profile and keeps audit and reports), but the C4 purge must anonymise, never delete the `users` row.
+
+## Problem: a job queue that can lose or double a job (C3)
+**The problem:** the api writes `pdf_imports` and then adds the BullMQ job. If it crashes between the two, the row waits forever; if the browser retries confirm, the same PDF could be read twice.
+**The solution:** the job id is derived from the row (`pdf-<import id>`), so adding it twice is a no-op, and a repeated confirm returns the existing import. The job is added *after* the transaction commits, so the worker never gets an id it can't find. A reconciler (at worker start, then every 5 min) re-adds jobs for rows stuck in `queued`/`running`, and gives up after 3 runs. PostgreSQL keeps the status and the error, so Redis can delete finished jobs at once.
+**Proof:** "confirm queues exactly one job…" (a second `add` with the same id leaves one job), "a retried confirm returns the same import, no second job", "a failed last try marks the import failed".
+**Trade-offs:** a lost job waits up to 5 minutes before it is re-queued.
+**Remember:** the database is the truth; the queue is a doorbell. Make the doorbell safe to ring twice.
+
+## Problem: reading a CV without keeping it (C3)
+**The problem:** a CV holds phone, address and often a photo. Keeping it "just in case" is a liability, and PDF delivery is blocked by Cloudinary on new accounts.
+**The solution:** the worker downloads the PDF through Cloudinary's signed Admin API link (valid 10 min), reads the text layer with `unpdf`, and if there is almost none (< 50 chars: a scan) asks Cloudinary to render pages 1–3 as PNG and runs `tesseract.js` (eng+ben) on them. Only field names go to the log, never values. When the suggestions are saved, the PDF is deleted.
+**Proof:** live check (scanned PDF → page PNG 200 → OCR in ~2 s → name, phone, department, hobbies), "no face: the copy is deleted…" (PDF upload row `deleted`), "only the first 3 pages are read".
+**Trade-offs:** the user can't re-run autofill on the same file; they upload it again.
+**Remember:** keep the result, not the document.

@@ -31,6 +31,7 @@ import {
   type ProfileOptions,
 } from "@/lib/profile";
 import { cn } from "@/lib/utils";
+import { CvAutofill } from "./cv-autofill";
 import { PhotoGrid } from "./photo-grid";
 
 /** 422 codes from PATCH /me/profile → the field to show them under. */
@@ -67,7 +68,13 @@ function useSave(onSaved: Update) {
 
 export function EditProfile({ initial, options }: { initial: MyProfile; options: ProfileOptions }) {
   const [profile, setProfile] = useState(initial);
+  // Bumped when autofill changes the profile, so each section's form starts again from it.
+  const [round, setRound] = useState(0);
   const update: Update = (patch) => setProfile((p) => ({ ...p, ...patch }));
+  const autofilled: Update = (patch) => {
+    update(patch);
+    setRound((r) => r + 1);
+  };
   const scoreOf = (key: GroupKey) => profile.completion.groups.find((g) => g.key === key)!;
   const jump = (key: string) => document.getElementById(key)?.scrollIntoView({ behavior: "smooth", block: "start" });
 
@@ -90,13 +97,15 @@ export function EditProfile({ initial, options }: { initial: MyProfile; options:
         </Link>
       </div>
 
+      <CvAutofill profile={profile} onApplied={autofilled} />
+
       <Section id="photos" title="Photos" description="1 profile photo + up to 4 more. Drag to reorder; the first is your profile photo." score={scoreOf("photos")}>
         <PhotoGrid photos={profile.photos} onChange={update} />
       </Section>
-      <IdentitySection profile={profile} options={options} onSaved={update} score={scoreOf("identity")} />
-      <AboutSection profile={profile} onSaved={update} score={scoreOf("about")} />
-      <WantsSection profile={profile} onSaved={update} score={scoreOf("wants")} />
-      <ContactSection profile={profile} onSaved={update} score={scoreOf("contact")} />
+      <IdentitySection key={`i${round}`} profile={profile} options={options} onSaved={update} score={scoreOf("identity")} />
+      <AboutSection key={`a${round}`} profile={profile} onSaved={update} score={scoreOf("about")} />
+      <WantsSection key={`w${round}`} profile={profile} onSaved={update} score={scoreOf("wants")} />
+      <ContactSection key={`c${round}`} profile={profile} onSaved={update} score={scoreOf("contact")} />
     </FadeIn>
   );
 }

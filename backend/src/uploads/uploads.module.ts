@@ -3,6 +3,7 @@ import { AuthModule } from '../auth/auth.module';
 import { Auth, NotSuspendedGuard, VerifiedGuard } from '../auth/guards';
 import type { AccessClaims } from '../auth/tokens';
 import { ConfirmUploadDto, ReorderPhotosDto, SignUploadDto } from '../profiles/dto';
+import { ImportsModule } from '../imports/imports.service';
 import { ProfilesModule } from '../profiles/profiles.module';
 import { UploadsService } from './uploads.service';
 
@@ -14,14 +15,14 @@ export class UploadsController {
 
   @Post('sign')
   @HttpCode(201)
-  sign(@Auth() auth: AccessClaims, @Body() _dto: SignUploadDto) {
-    return this.uploads.signPhoto(auth.sub);
+  sign(@Auth() auth: AccessClaims, @Body() dto: SignUploadDto) {
+    return dto.kind === 'pdf' ? this.uploads.signPdf(auth.sub) : this.uploads.signPhoto(auth.sub);
   }
 
   @Post('confirm')
   @HttpCode(200)
   confirm(@Auth() auth: AccessClaims, @Body() dto: ConfirmUploadDto) {
-    return this.uploads.confirmPhoto(auth.sub, dto);
+    return this.uploads.confirm(auth.sub, dto);
   }
 }
 
@@ -36,6 +37,13 @@ export class PhotosController {
     return this.uploads.reorder(auth.sub, dto.ids);
   }
 
+  /** Use the face found on my CV (an import's suggested photo) as one of my photos. */
+  @Post('from-import/:importId')
+  @HttpCode(201)
+  fromImport(@Auth() auth: AccessClaims, @Param('importId', new ParseUUIDPipe()) importId: string) {
+    return this.uploads.photoFromImport(auth.sub, importId);
+  }
+
   @Delete(':id')
   remove(@Auth() auth: AccessClaims, @Param('id', new ParseUUIDPipe()) id: string) {
     return this.uploads.remove(auth.sub, id);
@@ -43,7 +51,7 @@ export class PhotosController {
 }
 
 @Module({
-  imports: [AuthModule, ProfilesModule],
+  imports: [AuthModule, ProfilesModule, ImportsModule],
   controllers: [UploadsController, PhotosController],
   providers: [UploadsService],
 })

@@ -5,8 +5,9 @@ import { timingSafeEqual } from 'node:crypto';
 
 /** Image formats a photo may have (spec §4). */
 export const PHOTO_FORMATS = ['jpg', 'png', 'webp'] as const;
-/** 5 MB. */
+/** 5 MB, for photos and PDFs alike. */
 export const MAX_PHOTO_BYTES = 5 * 1024 * 1024;
+export const MAX_PDF_BYTES = 5 * 1024 * 1024;
 
 /**
  * thumb: square face crop for grids; full: the photo, at most 1080 px wide;
@@ -25,7 +26,7 @@ export type SignedUpload = {
   fields: Record<string, string>;
 };
 
-export type StoredImage = { bytes: number; format: string; type: string };
+export type StoredImage = { bytes: number; format: string; type: string; pages?: number };
 
 /**
  * Everything OnlyYou asks of Cloudinary (D-004): sign a direct browser upload, check an upload
@@ -60,11 +61,20 @@ export class CloudinaryService {
    * file public (`type`) or upload a format we don't allow.
    */
   signPhotoUpload(publicId: string): SignedUpload {
+    return this.signUpload(publicId, PHOTO_FORMATS);
+  }
+
+  /** PDFs are stored as `image` resources too, so Cloudinary can render a page as a PNG for OCR. */
+  signPdfUpload(publicId: string): SignedUpload {
+    return this.signUpload(publicId, ['pdf']);
+  }
+
+  private signUpload(publicId: string, formats: readonly string[]): SignedUpload {
     const params = {
       public_id: publicId,
       timestamp: String(Math.floor(Date.now() / 1000)),
       type: 'authenticated',
-      allowed_formats: PHOTO_FORMATS.join(','),
+      allowed_formats: formats.join(','),
     };
     const signature = cloudinary.utils.api_sign_request(params, this.apiSecret);
     return {
@@ -90,8 +100,8 @@ export class CloudinaryService {
   /** What Cloudinary actually stored (Admin API), or null if there is no such private image. */
   async resource(publicId: string): Promise<StoredImage | null> {
     try {
-      const r = (await cloudinary.api.resource(publicId, { type: 'authenticated', resource_type: 'image' })) as StoredImage;
-      return { bytes: r.bytes, format: r.format, type: r.type };
+      const r = (await cloudinary.api.resource(publicId, { type: 'authenticated', resource_type: 'image', pages: true })) as StoredImage;
+      return { bytes: r.bytes, format: r.format, type: r.type, pages: r.pages };
     } catch (err) {
       const status = (err as { error?: { http_code?: number } }).error?.http_code;
       if (status === 404) return null;
@@ -112,6 +122,55 @@ export class CloudinaryService {
       this.logger.warn(`destroy ${publicId} failed: ${(err as { message?: string }).message ?? err}`);
       return false;
     }
+  }
+
+  /**
+   * The original PDF, for the worker to read its text layer. Cloudinary refuses to deliver PDFs
+   * through the normal URL on new accounts (a security default), so this is the Admin API's
+   * download link: signed with the API secret, valid for 10 minutes.
+   */
+  pdfUrl(publicId: string): string {
+    return cloudinary.utils.private_download_url(publicId, 'pdf', {
+      type: 'authenticated',
+      resource_type: 'image',
+      expires_at: Math.floor(Date.now() / 1000) + 600,
+    });
+  }
+
+  /** Page `page` (1-based) of a PDF as a 2000 px PNG, for OCR. Cloudinary does the rendering. */
+  pdfPageUrl(publicId: string, page: number): string {
+    return cloudinary.url(publicId, {
+      type: 'authenticated',
+      sign_url: true,
+      secure: true,
+      format: 'png',
+      transformation: [{ page, width: 2000, crop: 'limit' }],
+    });
+  }
+
+  /** A 600 px square around the face on page 1 (centre if there is none: check `faces` after copying). */
+  pdfFaceUrl(publicId: string): string {
+    return cloudinary.url(publicId, {
+      type: 'authenticated',
+      sign_url: true,
+      secure: true,
+      format: 'jpg',
+      transformation: [{ page: 1, width: 600, height: 600, crop: 'thumb', gravity: 'face', zoom: 0.75 }],
+    });
+  }
+
+  /**
+   * Cloudinary fetches `sourceUrl` itself and stores it as a new private image, with face
+   * detection. Used to turn the face on a CV page into a photo the user may accept.
+   */
+  async copyFromUrl(sourceUrl: string, publicId: string): Promise<StoredImage & { faces: number[][] }> {
+    const r = (await cloudinary.uploader.upload(sourceUrl, {
+      public_id: publicId,
+      type: 'authenticated',
+      resource_type: 'image',
+      faces: true,
+    })) as StoredImage & { faces?: number[][] };
+    return { bytes: r.bytes, format: r.format, type: r.type, faces: r.faces ?? [] };
   }
 
   /** A signed delivery URL. Changing any part of it (e.g. removing the blur) breaks the signature → 401. */

@@ -161,7 +161,7 @@ sequenceDiagram
   A->>R: add ocr job, jobId = pdf-<id>
   WK->>R: take job
   WK->>P: status running
-  WK->>C: download PDF (signed URL)
+  WK->>C: download PDF (signed API download link)
   WK->>WK: unpdf → text layer
   alt text < 50 chars (scanned)
     loop page 1..3
@@ -173,6 +173,8 @@ sequenceDiagram
   WK->>P: pdf_imports.suggestions, status done
   WK->>R: emit notification:new (redis-emitter)
 ```
+**As built (C3 part A):** `POST /uploads/sign {kind: pdf}` (10/day) → `POST /uploads/confirm` returns the import → `GET /me/imports/:id` (poll) → the user ticks fields → `PATCH /me/profile`, and `POST /me/photos/from-import/:id` for the CV face. The worker reads at most 3 pages, copies a face crop of page 1 to a new private image (kept only if Cloudinary finds a face), then deletes the PDF. Failed last try → `failed` + PDF deleted. A reconciler re-queues lost jobs at start-up and every 5 min (D-026).
+
 The user reviews suggestions; only accepted fields go to the profile (`PATCH /me/profile`). The extractor is plain regex + labelled sections (`Name:`, `Hobbies:`, `Skills:`, …); an optional LLM step is in D-010.
 
 ### 4.4 Discover list (cursor pagination)
