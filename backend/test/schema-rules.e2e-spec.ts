@@ -26,12 +26,12 @@ describe('schema rules', () => {
   afterAll(() => pool.end());
 
   it('emails are case-insensitive unique (citext)', async () => {
-    await newUser('Rafi@student.sust.edu');
-    expect(await pgError(newUser('rafi@STUDENT.sust.edu'))).toMatch(/duplicate key/);
+    await newUser('Rafi@du.ac.bd');
+    expect(await pgError(newUser('rafi@DU.AC.BD'))).toMatch(/duplicate key/);
   });
 
   it('rejects a profile younger than 18', async () => {
-    const u = await newUser('kid@student.sust.edu');
+    const u = await newUser('kid@buet.ac.bd');
     const dob = new Date(Date.now() - 17 * 365.25 * 86400e3).toISOString().slice(0, 10);
     expect(await pgError(db.insert(profiles).values({ userId: u.id, name: 'Kid', dob }))).toMatch(
       /profiles_adult/,
@@ -39,7 +39,7 @@ describe('schema rules', () => {
   });
 
   it('rejects a bad phone and a bad age range', async () => {
-    const u = await newUser('a@student.sust.edu');
+    const u = await newUser('a@northsouth.edu');
     const base = { userId: u.id, name: 'A', dob: '2000-01-01' };
     expect(await pgError(db.insert(profiles).values({ ...base, phone: '12345' }))).toMatch(
       /profiles_phone/,
@@ -49,8 +49,27 @@ describe('schema rules', () => {
     ).toMatch(/profiles_age_range/);
   });
 
+  it('a district needs a division; the university must exist', async () => {
+    const u = await newUser('b@du.ac.bd');
+    const base = { userId: u.id, name: 'B', dob: '2000-01-01' };
+    expect(await pgError(db.insert(profiles).values({ ...base, district: 'Gazipur' }))).toMatch(
+      /profiles_district_needs_division/,
+    );
+    expect(await pgError(db.insert(profiles).values({ ...base, universitySlug: 'nope' }))).toMatch(
+      /foreign key/,
+    );
+    await db.insert(profiles).values({
+      ...base,
+      universitySlug: 'du',
+      division: 'dhaka',
+      district: 'Gazipur',
+      locationScope: 'same_district',
+      locationPriority: 'must',
+    });
+  });
+
   it('a match pair is stored once, smaller id first', async () => {
-    const [a, b] = [await newUser('x@sust.edu'), await newUser('y@sust.edu')];
+    const [a, b] = [await newUser('x@ru.ac.bd'), await newUser('y@cu.ac.bd')];
     const [lo, hi] = a.id < b.id ? [a.id, b.id] : [b.id, a.id];
     expect(await pgError(db.insert(matches).values({ userA: hi, userB: lo }))).toMatch(
       /matches_ordered/,

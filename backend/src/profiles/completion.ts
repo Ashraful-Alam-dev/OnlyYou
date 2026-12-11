@@ -6,6 +6,8 @@ export type CompletionInput = {
   dob: string | null;
   gender: string | null;
   department: string | null;
+  division: string | null;
+  district: string | null;
   session: string | null;
   phone: string | null;
   emailVerified: boolean;
@@ -45,10 +47,10 @@ export function profileCompletion(p: CompletionInput): Completion {
       { label: 'At least 2 extra photos', points: 10, done: extras >= 2 },
     ]),
     group('about', [
-      { label: 'Profession', points: 5, done: filled(p.profession) },
-      { label: 'At least 3 hobbies', points: 7, done: p.hobbies.length >= 3 },
-      { label: 'Bio (20+ characters)', points: 8, done: filled(p.bio, 20) },
-      { label: 'Random thoughts about life', points: 5, done: filled(p.lifeThoughts, 10) },
+      { label: 'Profession', points: 4, done: filled(p.profession) },
+      { label: 'At least 3 hobbies', points: 6, done: p.hobbies.length >= 3 },
+      { label: 'Bio (20+ characters)', points: 6, done: filled(p.bio, 20) },
+      { label: 'Random thoughts about life', points: 4, done: filled(p.lifeThoughts, 10) },
     ]),
     group('wants', [
       { label: 'Objective', points: 8, done: filled(p.objective) },
@@ -60,9 +62,10 @@ export function profileCompletion(p: CompletionInput): Completion {
       { label: 'Gender', points: 5, done: filled(p.gender) },
       { label: 'Department', points: 3, done: filled(p.department) },
       { label: 'Session', points: 2, done: filled(p.session) },
+      { label: 'Address (division and district)', points: 5, done: filled(p.division) && filled(p.district) },
     ]),
     group('contact', [
-      { label: 'Verified SUST email', points: 5, done: p.emailVerified },
+      { label: 'Verified university email', points: 5, done: p.emailVerified },
       { label: 'Phone number', points: 5, done: filled(p.phone) },
     ]),
   ];
@@ -72,7 +75,7 @@ export function profileCompletion(p: CompletionInput): Completion {
 
 /** The funny label under the ring. */
 export function rizzLabel(total: number): string {
-  if (total >= 100) return 'Rizz level: Golchattar legend 👑';
+  if (total >= 100) return 'Rizz level: Campus legend 👑';
   if (total >= 80) return `Rizz level: ${total}% · Main character energy ✨`;
   if (total >= 60) return `Rizz level: ${total}% · Ready to be discovered 💘`;
   if (total >= 30) return `Rizz level: ${total}% · Still loading… ⏳`;

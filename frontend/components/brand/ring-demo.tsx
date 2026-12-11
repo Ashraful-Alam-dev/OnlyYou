@@ -7,9 +7,9 @@ import { ProfileRing, type RingGroup } from "./profile-ring";
 // A sample profile, to show the ring on the landing page. Real numbers come from the API in C3.
 const SAMPLE: RingGroup[] = [
   { key: "photos", label: "Photos", score: 15, max: 25 },
-  { key: "about", label: "About me", score: 20, max: 25 },
+  { key: "about", label: "About me", score: 16, max: 20 },
   { key: "wants", label: "What I want", score: 15, max: 25 },
-  { key: "identity", label: "Identity", score: 15, max: 15 },
+  { key: "identity", label: "Identity + address", score: 15, max: 20 },
   { key: "contact", label: "Contact", score: 5, max: 10 },
 ];
 

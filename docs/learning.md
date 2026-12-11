@@ -41,3 +41,10 @@ For every job processor, also write: (1) its side effect, (2) what makes a secon
 **Proof:** manual: `BREVO_API_KEY=bad node dist/main` → exit code 1.
 **Trade-offs:** none worth mentioning.
 **Remember:** if start-up fails, fail loudly and exit.
+
+## Problem: who counts as a university student? (C1)
+**The problem:** a rule like "ends with `.edu` or `.ac.bd`" lets in schools, colleges and look-alikes, and still can't tell which university someone is from. A plain "ends with" check also accepts `du.ac.bd.evil.com`-style tricks if written carelessly.
+**The solution:** a `universities` table with each university's domains. From the email we list the domain and its parents (`student.x.edu` → `x.edu`) and ask PostgreSQL which university lists any of them (`domains && candidates`, GIN index); the longest match wins. A bare suffix (`ac.bd`) is never listed, and a look-alike's parents never equal a real domain.
+**Proof:** `src/common/email-domain.spec.ts`, `test/universities.e2e-spec.ts` (6 accepted, 6 refused).
+**Trade-offs:** the list must be maintained and verified; unknown universities go through a request form.
+**Remember:** an allow-list you can query beats a clever regex.

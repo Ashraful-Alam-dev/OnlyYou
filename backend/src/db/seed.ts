@@ -1,11 +1,13 @@
-// Seed: 1 admin + 40 verified SUST students with varied genders, objectives, departments
-// and hobbies, so discover, best match and the admin demography have something to show.
+// Seed: 1 admin + 40 verified students from 12 universities across Bangladesh, with varied
+// genders, objectives, departments, hobbies, addresses and location preferences, so discover,
+// best match and the admin demography have something to show.
 // Safe to run twice: existing emails are skipped (ON CONFLICT DO NOTHING).
 // `npm run db:seed -- --fresh` empties every table first (dev data only, never production).
 import { sql } from 'drizzle-orm';
 import { hashPassword } from '../auth/password';
 import { profileCompletion } from '../profiles/completion';
 import { createDb } from './client';
+import type { Division } from '../common/bangladesh';
 import { auditLogs, Gender, Objective, profiles, users } from './schema';
 
 process.loadEnvFile('.env');
@@ -18,35 +20,35 @@ const DEPARTMENTS = [
 const SESSIONS = ['2019-20', '2020-21', '2021-22', '2022-23', '2023-24'];
 const HOBBIES = [
   'football', 'cricket', 'tong cha', 'coding', 'photography', 'poetry', 'guitar', 'singing',
-  'debate', 'hiking in Jaflong', 'reading', 'anime', 'cooking', 'chess', 'badminton',
-  'gaming', 'drawing', 'tea garden walks', 'travel', 'movies', 'volunteering', 'gym',
+  'debate', 'hiking', 'reading', 'anime', 'cooking', 'chess', 'badminton',
+  'gaming', 'drawing', 'long walks', 'travel', 'movies', 'volunteering', 'gym',
 ];
 const PROFESSIONS = [
   'Student', 'Student and part-time tutor', 'Student, junior developer', 'Research assistant',
   'Student and freelance designer', 'Lecturer', 'Student and content creator',
 ];
 const BIOS = [
-  'Golchattar regular. I will judge you by your cha order.',
+  'Canteen regular. I will judge you by your cha order.',
   'Half my CGPA is caffeine, the other half is hope.',
   'I know every shortcut on campus and none in life.',
   'Probably at the library, pretending to study.',
-  'I came to SUST for the degree and stayed for the rain.',
+  'I came to campus for the degree and stayed for the adda.',
   'Will debate you about football, lose, and buy you tea anyway.',
   'Professional overthinker, amateur guitarist.',
   'Looking for someone to share singara and silence with.',
 ];
 const THOUGHTS = [
   'Life is a group project where nobody read the brief.',
-  'Every exam ends. Every rain in Sylhet does not.',
+  'Every exam ends. Every traffic jam does not.',
   'Be kind; everyone is fighting a lab report.',
-  'The best plans are made on the way to Shahid Minar.',
+  'The best plans are made on the way to the canteen.',
   'Happiness is a free period and a full battery.',
 ];
 const PREFERENCES = [
   'Someone kind and funny who likes long walks around campus.',
   'A person who reads, laughs loudly and answers texts.',
   'Someone ambitious but chill, who can handle my bad jokes.',
-  'An adventurous person who is up for a Ratargul trip.',
+  'An adventurous person who is up for a weekend trip.',
   'Calm, honest and loves tea as much as I do.',
 ];
 
@@ -64,6 +66,23 @@ const PEOPLE: [string, Gender][] = [
   ['Arka Roy', 'nonbinary'], ['Nirjhor Paul', 'man'], ['Shuvra Das', 'woman'], ['Sami Rahman', 'prefer_not'],
 ];
 const OBJECTIVES: Objective[] = ['long_term', 'casual', 'blind_date'];
+
+// [label, email domain, division, district, areas] of the campuses the seed users come from.
+const CAMPUSES: [string, string, Division, string, string[]][] = [
+  ['du', 'du.ac.bd', 'dhaka', 'Dhaka', ['Nilkhet', 'Shahbag', 'Dhanmondi']],
+  ['buet', 'buet.ac.bd', 'dhaka', 'Dhaka', ['Palashi', 'Azimpur']],
+  ['nsu', 'northsouth.edu', 'dhaka', 'Dhaka', ['Bashundhara', 'Badda']],
+  ['bracu', 'g.bracu.ac.bd', 'dhaka', 'Dhaka', ['Mohakhali', 'Gulshan']],
+  ['diu', 'diu.edu.bd', 'dhaka', 'Dhaka', ['Ashulia', 'Savar']],
+  ['ju', 'juniv.edu', 'dhaka', 'Dhaka', ['Savar']],
+  ['cu', 'cu.ac.bd', 'chattogram', 'Chattogram', ['Hathazari', 'GEC Circle']],
+  ['ru', 'ru.ac.bd', 'rajshahi', 'Rajshahi', ['Binodpur', 'Kazla']],
+  ['kuet', 'kuet.ac.bd', 'khulna', 'Khulna', ['Fulbarigate']],
+  ['sust', 'student.sust.edu', 'sylhet', 'Sylhet', ['Akhalia', 'Zindabazar']],
+  ['bau', 'bau.edu.bd', 'mymensingh', 'Mymensingh', ['Shesh More']],
+  ['brur', 'brur.ac.bd', 'rangpur', 'Rangpur', ['Park More']],
+];
+const SCOPES = ['same_division', 'same_division', 'anywhere', 'same_district', 'same_university'] as const;
 
 const pick = <T>(list: T[], i: number, step = 1): T => list[(i * step) % list.length];
 
@@ -91,7 +110,7 @@ async function main() {
     await db.execute(sql`TRUNCATE users, audit_logs, email_otps, job_runs, daily_stats RESTART IDENTITY CASCADE`);
   }
 
-  const adminEmail = process.env.SEED_ADMIN_EMAIL ?? 'admin@sust.edu';
+  const adminEmail = process.env.SEED_ADMIN_EMAIL ?? 'admin@onlyyou.app';
   const [admin] = await db
     .insert(users)
     .values({
@@ -117,7 +136,8 @@ async function main() {
   const userHash = await hashPassword(process.env.SEED_USER_PASSWORD ?? 'change-me');
   let created = 0;
   for (const [i, [name, g]] of PEOPLE.entries()) {
-    const email = `${name.toLowerCase().replace(/[^a-z]+/g, '.')}${2019 + (i % 5)}@student.sust.edu`;
+    const [slug, domain, division, district, areas] = pick(CAMPUSES, i);
+    const email = `${name.toLowerCase().replace(/[^a-z]+/g, '.')}${2019 + (i % 5)}@${domain}`;
     const [u] = await db
       .insert(users)
       .values({ email, passwordHash: userHash, emailVerifiedAt: new Date() })
@@ -130,7 +150,12 @@ async function main() {
       name,
       dob: dobFor(i),
       gender: g,
+      universitySlug: slug,
       department: pick(DEPARTMENTS, i, 3),
+      division,
+      district,
+      area: pick(areas, i),
+      areaVisibility: i % 4 === 0 ? ('matches' as const) : ('only_me' as const),
       session: pick(SESSIONS, i),
       phone: i % 3 === 0 ? `017${String(10000000 + i * 1234567).slice(0, 8)}` : null,
       profession: pick(PROFESSIONS, i),
@@ -142,7 +167,9 @@ async function main() {
       ageMin: 18 + (i % 3),
       ageMax: 26 + (i % 5),
       partnerPreferences: pick(PREFERENCES, i),
-      hideDepartment: i % 10 === 0,
+      locationScope: pick([...SCOPES], i),
+      locationPriority: i % 6 === 0 ? ('must' as const) : ('high' as const),
+      hideCampus: i % 10 === 0 ? ('my_department' as const) : ('off' as const),
     };
     const completion = profileCompletion({
       ...values,

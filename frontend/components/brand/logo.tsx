@@ -8,7 +8,7 @@ export function Logo({ className }: { className?: string }) {
         ♥
       </span>
       <span>
-        Only<span className="text-gradient-love">SUST</span>
+        Only<span className="text-gradient-love">You</span>
       </span>
     </Link>
   );

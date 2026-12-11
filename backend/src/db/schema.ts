@@ -21,7 +21,7 @@ import {
   vector,
 } from 'drizzle-orm/pg-core';
 
-/** Case-insensitive text (extension `citext`), so A@sust.edu and a@sust.edu are one email. */
+/** Case-insensitive text (extension `citext`), so A@du.ac.bd and a@du.ac.bd are one email. */
 const citext = customType<{ data: string }>({ dataType: () => 'citext' });
 
 const tz = { withTimezone: true } as const;
@@ -56,6 +56,67 @@ export const reportReason = pgEnum('report_reason', [
 ]);
 export const reportStatus = pgEnum('report_status', ['open', 'dismissed', 'actioned']);
 export const otpPurpose = pgEnum('otp_purpose', ['verify', 'reset']);
+export const universityType = pgEnum('university_type', ['public', 'private']);
+/** Keys match DIVISIONS in src/common/bangladesh.ts */
+export const division = pgEnum('division', [
+  'dhaka',
+  'chattogram',
+  'rajshahi',
+  'khulna',
+  'barishal',
+  'sylhet',
+  'rangpur',
+  'mymensingh',
+]);
+/** Where my partner should live (D-022). */
+export const locationScope = pgEnum('location_scope', [
+  'anywhere',
+  'same_division',
+  'same_district',
+  'same_university',
+]);
+/** must = hard filter (nobody outside it is shown); high = strongest score factor, others still shown. */
+export const locationPriority = pgEnum('location_priority', ['must', 'high']);
+/** "Hide my campus" (D-018): avoid people from my department or my whole university. */
+export const hideCampus = pgEnum('hide_campus', ['off', 'my_department', 'my_university']);
+
+// ---------- universities (D-006) ----------
+/** Reference data, seeded by migration 0003. An email is accepted only if its domain is listed here. */
+export const universities = pgTable(
+  'universities',
+  {
+    /** short readable id, e.g. "du", "buet" */
+    slug: text().primaryKey(),
+    name: text().notNull().unique(),
+    shortName: text().notNull(),
+    /** email domains; subdomains match too (student.x.edu → x.edu) */
+    domains: text().array().notNull(),
+    type: universityType().notNull(),
+    division: division().notNull(),
+    district: text().notNull(),
+    active: boolean().notNull().default(true),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    check('universities_has_domain', sql`cardinality(${t.domains}) >= 1`),
+    // `domains && ARRAY[...candidates]` uses this index.
+    index('universities_domains_gin').using('gin', t.domains),
+  ],
+);
+
+/** "My university isn't listed": admins review and add it. */
+export const universityRequests = pgTable(
+  'university_requests',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    email: citext().notNull(),
+    domain: text().notNull(),
+    universityName: text().notNull(),
+    status: reportStatus().notNull().default('open'),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex('university_requests_open_uq').on(t.domain).where(sql`${t.status} = 'open'`)],
+);
 
 // ---------- users and profiles ----------
 export const users = pgTable('users', {
@@ -84,8 +145,15 @@ export const profiles = pgTable(
     phone: text(),
     phoneVisibility: visibility().notNull().default('only_me'),
     emailVisibility: visibility().notNull().default('only_me'),
+    /** set from the email domain at sign-up (D-006); null only for the admin */
+    universitySlug: text().references(() => universities.slug),
     department: text(),
     session: text(),
+    // Address (D-022): division + district are shown to others, `area` only per its visibility.
+    division: division(),
+    district: text(),
+    area: text(),
+    areaVisibility: visibility().notNull().default('only_me'),
     profession: text(),
     bio: text(),
     hobbies: text().array().notNull().default(sql`'{}'::text[]`),
@@ -95,7 +163,10 @@ export const profiles = pgTable(
     ageMin: smallint().notNull().default(18),
     ageMax: smallint().notNull().default(30),
     partnerPreferences: text(),
-    hideDepartment: boolean().notNull().default(false),
+    /** Location is a priority preference (D-022): defaults to same division, high priority. */
+    locationScope: locationScope().notNull().default('same_division'),
+    locationPriority: locationPriority().notNull().default('high'),
+    hideCampus: hideCampus().notNull().default('off'),
     completion: smallint().notNull().default(0),
     pausedAt: timestamp(tz),
     hiddenAt: timestamp(tz),
@@ -110,6 +181,12 @@ export const profiles = pgTable(
     check('profiles_adult', sql`${t.dob} <= (CURRENT_DATE - INTERVAL '18 years')`),
     check('profiles_phone', sql`${t.phone} IS NULL OR ${t.phone} ~ '^01[3-9][0-9]{8}$'`),
     check('profiles_hobbies', sql`cardinality(${t.hobbies}) <= 15`),
+    // A district needs its division; the district spelling is checked in code (bangladesh.ts).
+    check('profiles_district_needs_division', sql`${t.district} IS NULL OR ${t.division} IS NOT NULL`),
+    check('profiles_area_len', sql`${t.area} IS NULL OR char_length(${t.area}) <= 120`),
+    // "Near me" filter and location scoring.
+    index('profiles_location_idx').on(t.division, t.district),
+    index('profiles_university_idx').on(t.universitySlug),
     // Discover list (system_design.md §4.4): equality columns first, then the keyset order.
     index('profiles_discover_idx')
       .on(t.objective, t.gender, t.createdAt.desc(), t.userId.desc())

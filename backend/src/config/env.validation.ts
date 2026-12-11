@@ -62,12 +62,6 @@ export class Env {
   @Max(60)
   OTP_TTL_MINUTES: number;
 
-  /** Comma-separated domains, compared with the part after "@" (D-006). */
-  @Matches(/^[a-z0-9.-]+(,[a-z0-9.-]+)*$/, {
-    message: 'ALLOWED_EMAIL_DOMAINS: e.g. sust.edu,student.sust.edu',
-  })
-  ALLOWED_EMAIL_DOMAINS: string;
-
   @IsInt()
   @Min(18)
   MIN_AGE: number;
