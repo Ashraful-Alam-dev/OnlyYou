@@ -51,7 +51,7 @@ Signed upload straight from the browser to **private** storage (the file never p
 - 20 shots per day (resets at midnight, Asia/Dhaka).
 
 ### 6. Interests, matches, notifications
-- A shot creates a notification: "Someone shot their shot at you 👀" (anonymous until mutual, D-012).
+- A shot creates a notification that names the sender: "Nusrat shot their shot at you 👀". You can open their profile right away, without shooting back first (D-025); phone, email and area shared with matches only stay hidden until it's mutual.
 - Mutual shots → a **match** (a "pair"), both get a realtime notification, chat opens.
 - Unmatch and block at any time.
 
@@ -80,16 +80,16 @@ Report a user (or a message) with a reason: fake profile · harassment · inappr
 ## Extra features (accepted, D-018)
 | Feature | Where |
 |---|---|
-| **Rizz level** label on the profile ring | C3 |
-| **Hide my campus**: off · my department · my whole university — those people don't see me and I don't see them | C5 (one more SQL condition) |
-| **Pause profile** (ghost mode, e.g. exam season): hidden from lists and search, chats stay | C3 setting, C5 filter |
-| **Blind date blur**: photos of `blind_date` users are delivered blurred until both sides have sent 10 messages | C3 URLs, C7 unlock |
-| **Photo suggestion from PDF**: if the PDF has a face, offer it as the profile photo (Cloudinary face crop) | C4 |
-| **Icebreakers** in an empty chat (based on shared hobbies) | C7 |
-| **Cupid drop**: daily notification with 3 best matches | C8 scheduler |
-| **Birthday ping** to matches | C8 scheduler |
-| **Weekly nudge email** for profiles < 60% | C8 scheduler |
-| Auto-hide after 3 reports; admins can't read chats | C8 |
+| **Rizz level** label on the profile ring | C2 |
+| **Hide my campus**: off · my department · my whole university — those people don't see me and I don't see them | C3 (one more SQL condition) |
+| **Pause profile** (ghost mode, e.g. exam season): hidden from lists and search, chats stay | C2 setting, C3 filter |
+| **Blind date blur**: photos of `blind_date` users are delivered blurred until both sides have sent 10 messages | C2 URLs, C4 unlock |
+| **Photo suggestion from PDF**: if the PDF has a face, offer it as the profile photo (Cloudinary face crop) | C3 |
+| **Icebreakers** in an empty chat (based on shared hobbies) | C4 |
+| **Cupid drop**: daily notification with 3 best matches | C4 scheduler |
+| **Birthday ping** to matches | C4 scheduler |
+| **Weekly nudge email** for profiles < 60% | C4 scheduler |
+| Auto-hide after 3 reports; admins can't read chats | C4 |
 
 ## UI rules (D-017)
 - **shadcn/ui** (Base UI) for every component; **shadcn-table** for every table (admin users, reports, audit log, demography, job runs).

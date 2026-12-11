@@ -52,9 +52,9 @@ export default function Home() {
             date at the campus canteen: pick your vibe, fill your rizz ring, and let Cupid do the maths.
           </p>
           <div className="flex flex-wrap gap-3">
-            <span className={buttonVariants({ size: "lg" })} aria-disabled>
-              Sign up opens in C2 ✨
-            </span>
+            <Link href="/signup" className={buttonVariants({ size: "lg" })}>
+              Sign up with your university email ✨
+            </Link>
             <Link href="/status" className={buttonVariants({ size: "lg", variant: "outline" })}>
               Check system status
             </Link>

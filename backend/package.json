@@ -24,21 +24,27 @@
     "db:seed": "nest build && node dist/db/seed.js"
   },
   "dependencies": {
+    "@huggingface/transformers": "^4.3.2",
+    "@nestjs/bullmq": "^12.0.2",
     "@nestjs/common": "^12.0.1",
     "@nestjs/config": "^12.1.1",
     "@nestjs/core": "^12.0.1",
     "@nestjs/platform-express": "^12.0.1",
     "@nestjs/schedule": "^12.0.4",
     "@node-rs/argon2": "^2.2.2",
+    "bullmq": "^5.81.6",
     "class-transformer": "^0.5.1",
     "class-validator": "^0.15.1",
     "cloudinary": "^2.11.0",
     "cookie-parser": "^1.4.7",
     "drizzle-orm": "^0.45.4",
     "ioredis": "^6.1.1",
+    "jose": "^6.3.1",
     "pg": "^8.23.1",
     "reflect-metadata": "^0.2.2",
-    "rxjs": "^7.8.1"
+    "rxjs": "^7.8.1",
+    "tesseract.js": "^7.0.0",
+    "unpdf": "^3.0.0"
   },
   "devDependencies": {
     "@nestjs/cli": "^12.0.0",
@@ -52,6 +58,7 @@
     "@types/supertest": "^7.0.0",
     "drizzle-kit": "^0.31.11",
     "jest": "^30.0.0",
+    "pdf-lib": "^1.17.1",
     "prettier": "^3.4.2",
     "source-map-support": "^0.5.21",
     "supertest": "^7.0.0",

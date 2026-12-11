@@ -145,6 +145,12 @@ export const profiles = pgTable(
     phone: text(),
     phoneVisibility: visibility().notNull().default('only_me'),
     emailVisibility: visibility().notNull().default('only_me'),
+    // Social handles (D-029): always shared with a mutual match, like phone and email.
+    whatsapp: text(),
+    instagram: text(),
+    telegram: text(),
+    snapchat: text(),
+    socialVisibility: visibility().notNull().default('matches'),
     /** set from the email domain at sign-up (D-006); null only for the admin */
     universitySlug: text().references(() => universities.slug),
     department: text(),
@@ -180,6 +186,10 @@ export const profiles = pgTable(
     // 18+ is checked when the row is written (D-018 / spec §1).
     check('profiles_adult', sql`${t.dob} <= (CURRENT_DATE - INTERVAL '18 years')`),
     check('profiles_phone', sql`${t.phone} IS NULL OR ${t.phone} ~ '^01[3-9][0-9]{8}$'`),
+    check('profiles_whatsapp', sql`${t.whatsapp} IS NULL OR ${t.whatsapp} ~ '^[+]?[0-9]{10,15}$'`),
+    check('profiles_instagram', sql`${t.instagram} IS NULL OR ${t.instagram} ~ '^[A-Za-z0-9._]{1,30}$'`),
+    check('profiles_telegram', sql`${t.telegram} IS NULL OR ${t.telegram} ~ '^[A-Za-z][A-Za-z0-9_]{4,31}$'`),
+    check('profiles_snapchat', sql`${t.snapchat} IS NULL OR ${t.snapchat} ~ '^[A-Za-z][A-Za-z0-9._-]{2,14}$'`),
     check('profiles_hobbies', sql`cardinality(${t.hobbies}) <= 15`),
     // A district needs its division; the district spelling is checked in code (bangladesh.ts).
     check('profiles_district_needs_division', sql`${t.district} IS NULL OR ${t.division} IS NOT NULL`),

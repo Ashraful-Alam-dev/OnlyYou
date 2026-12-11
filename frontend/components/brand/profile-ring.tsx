@@ -83,8 +83,9 @@ export function ProfileRing({
               strokeWidth={stroke}
               strokeLinecap="round"
               strokeDashoffset={-a.start}
-              initial={{ strokeDasharray: `0 ${c}` }}
-              animate={{ strokeDasharray: `${a.filled} ${c}` }}
+              // A round cap draws a dot even at length 0, so an empty arc stays invisible.
+              initial={{ strokeDasharray: `0 ${c}`, strokeOpacity: 0 }}
+              animate={{ strokeDasharray: `${a.filled} ${c}`, strokeOpacity: a.filled > 0 ? 1 : 0 }}
               transition={{ duration: 0.9, delay: 0.15 + i * 0.12, ease: [0.22, 1, 0.36, 1] }}
             />
           </g>
@@ -93,7 +94,7 @@ export function ProfileRing({
       <div className="absolute inset-0 grid place-items-center text-center pointer-events-none">
         <div>
           <motion.div
-            className="text-4xl font-bold tabular-nums"
+            className={cn("font-bold tabular-nums", size < 140 ? "text-lg" : "text-4xl")}
             initial={{ opacity: 0, scale: 0.8 }}
             animate={{ opacity: 1, scale: 1 }}
             transition={{ duration: 0.4, delay: 0.2 }}

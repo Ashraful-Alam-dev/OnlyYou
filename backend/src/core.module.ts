@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { validateEnv } from './config/env.validation';
 import { DatabaseModule } from './db/database.module';
+import { RateLimitModule } from './common/rate-limit';
 import { RedisModule } from './redis/redis.module';
 
 /** Shared by the api (AppModule) and the worker (WorkerModule): config, database, Redis. */
@@ -12,6 +13,7 @@ import { RedisModule } from './redis/redis.module';
     ConfigModule.forRoot({ isGlobal: true, envFilePath: '.env', validate: validateEnv }),
     DatabaseModule,
     RedisModule,
+    RateLimitModule,
   ],
 })
 export class CoreModule {}

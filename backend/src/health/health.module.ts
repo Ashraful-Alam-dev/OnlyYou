@@ -14,6 +14,7 @@ import { sql } from 'drizzle-orm';
 import type { Response } from 'express';
 import type { Db } from '../db/client';
 import { DB } from '../db/database.module';
+import { Public } from '../auth/guards';
 import { RedisService } from '../redis/redis.module';
 
 type Check = 'up' | 'down';
@@ -98,6 +99,7 @@ export class HealthController {
   constructor(private readonly health: HealthService) {}
 
   /** 200 when every dependency answers, 503 otherwise. No login needed. */
+  @Public()
   @Get()
   async get(@Res({ passthrough: true }) res: Response): Promise<Health> {
     const result = await this.health.check();

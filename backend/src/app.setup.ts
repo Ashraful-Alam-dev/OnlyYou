@@ -1,6 +1,8 @@
 import { INestApplication, ValidationPipe } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import cookieParser from 'cookie-parser';
+import { csrfGuard, httpsOnly } from './common/csrf';
 import { ErrorFilter } from './common/error.filter';
 
 // Everything main.ts sets on the app, kept here so tests boot the exact same app.
@@ -8,7 +10,11 @@ export function configureApp(app: INestApplication): void {
   // All routes live under /api. The web app proxies /api/* to us, so the
   // browser sees one origin and the cookies are first-party.
   app.setGlobalPrefix('api');
+  // Production runs behind HTTPS only (D-020): redirect plain HTTP, send HSTS.
+  if (process.env.NODE_ENV === 'production') app.use(httpsOnly);
   app.use(cookieParser());
+  // Every POST/PATCH/PUT/DELETE: Origin must be the web app, bodies must be JSON (CSRF, D-020).
+  app.use(csrfGuard(app.get(ConfigService).getOrThrow<string>('WEB_ORIGIN')));
   // whitelist + forbidNonWhitelisted: unknown fields are an error. transform: query strings become numbers etc.
   app.useGlobalPipes(
     new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }),

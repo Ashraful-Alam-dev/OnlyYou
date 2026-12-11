@@ -1,4 +1,4 @@
-import { domainCandidates, emailDomain } from './email-domain';
+import { domainCandidates, emailDomain, isWebmail } from './email-domain';
 import { DISTRICTS, DIVISIONS, isDistrictOf, locationFit } from './bangladesh';
 
 describe('emailDomain', () => {
@@ -47,5 +47,13 @@ describe('bangladesh', () => {
     expect(locationFit(dhaka, { division: 'dhaka', district: 'Gazipur' })).toBe(0.6);
     expect(locationFit(dhaka, { division: 'khulna', district: 'Khulna' })).toBe(0.15);
     expect(locationFit(dhaka, { division: null, district: null })).toBe(0.3);
+  });
+});
+
+describe('isWebmail', () => {
+  it('knows free providers and nothing else', () => {
+    expect(isWebmail('gmail.com')).toBe(true);
+    expect(isWebmail('du.ac.bd')).toBe(false);
+    expect(isWebmail(null)).toBe(false);
   });
 });

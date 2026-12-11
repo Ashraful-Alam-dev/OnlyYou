@@ -1,6 +1,6 @@
 # OnlyYou: system design
 
-Short enough to read in 15 minutes. Status: **design** (nothing built yet). When code exists, every claim here points at the code or test that proves it.
+Short enough to read in 15 minutes. Status: C1 (foundation) and C2 (auth) are built; the rest is design. Built parts point at the code or test that proves them.
 
 ## 1. The app in one paragraph
 A dating app for university students across Bangladesh. Students sign up with a verified university email (its domain must belong to a university in the `universities` table), add their address (division and district; location is a priority preference), fill in a profile (a ring shows how complete it is, a PDF can pre-fill it through OCR), upload 1 + 4 private photos, browse people by objective (long term · casual · blind date), shoot a shot with a double click, and chat in real time when the shot is mutual. A semantic "best match" search compares what each person wants with who the other person is. Reports, suspensions, soft deletes and an audit log keep it safe. Only Node.js runs locally; PostgreSQL (Neon + pgvector), Redis (Redis Cloud) and files (Cloudinary, private) are hosted.
@@ -84,20 +84,39 @@ sequenceDiagram
   participant A as api
   participant P as PostgreSQL
   participant R as Redis
-  participant WK as worker
+  participant M as Brevo
   U->>A: POST /auth/signup {name, email, dob, phone?, password}
   A->>R: rate limit (ip, email)
   A->>P: university for the email domain? (universities.domains && candidates, GIN index)
   A->>A: age ≥ 18, phone format (no university → 422 + "request my university")
   A->>P: INSERT users (unverified) + profiles (university_slug), INSERT email_otps (hash)
-  A->>R: add job send-otp
+  A->>M: send OTP email (Brevo API, direct call in C2; worker queue from C3)
   A-->>U: 201 → /verify
-  WK->>U: email with 6-digit code
+  M->>U: email with 6-digit code
   U->>A: POST /auth/verify-email {email, code}
   A->>P: compare hash, attempts < 5, not expired → email_verified_at = now()
   A-->>U: cookies set → /onboarding (profile ring)
 ```
 Unverified accounts older than 48 h are purged by the scheduler, so a typo'd email can be used again.
+
+**Sessions (C2, D-020).** Code: `src/auth/` (`sessions.service.ts`, `otp.service.ts`, `guards.ts`, `cookies.ts`), `src/common/rate-limit.ts`, `src/common/csrf.ts`; proof: `test/auth.e2e-spec.ts`.
+```mermaid
+sequenceDiagram
+  actor B as Browser
+  participant W as web (Next.js)
+  participant A as api
+  participant P as PostgreSQL
+  participant R as Redis
+  B->>W: GET /discover (oy_at expired, so not sent)
+  W-->>B: 303 → /api/auth/renew?next=/discover
+  B->>W: GET /api/auth/renew (oy_rt sent: Path=/api/auth)
+  W->>A: POST /api/auth/refresh (cookie)
+  A->>P: SELECT token FOR UPDATE → revoke it, INSERT next (same family)
+  A-->>W: Set-Cookie oy_at (15 min), oy_rt (7 days)
+  W-->>B: 303 → /discover + the new cookies
+  Note over A,R: logout / logout-all / reset → revoke family rows + SET revoked-sid:{sid} EX 900
+```
+Client fetches use the same refresh through `lib/client-api.ts` (401 → `POST /api/auth/refresh` → retry once).
 
 **University lookup (D-006):** `domainCandidates("a@cse.student.x.ac.bd")` = `[cse.student.x.ac.bd, student.x.ac.bd, x.ac.bd, ac.bd]`; the query finds universities whose `domains` overlap that list and keeps the longest match. A bare suffix like `ac.bd` is never listed, so it never matches. Code: `src/universities/university-lookup.ts`, proof: `test/universities.e2e-spec.ts`.
 
@@ -123,6 +142,13 @@ sequenceDiagram
 - Orphans (signed but never confirmed) are deleted by the hourly cleanup job.
 - Signed URLs are cached in Redis (`purl:{public_id}:{variant}`, 50 min).
 
+**As built (C2):**
+- Routes: `POST /uploads/sign {kind: photo}` (409 at 5 photos, 20 signs/hour), `POST /uploads/confirm {publicId, version, signature}`, `PUT /me/photos/order {ids}`, `DELETE /me/photos/:id`. PDFs are signed from C3.
+- Confirm order: own pending upload → Cloudinary response signature (constant-time) → Admin API `resource` (`type` must be `authenticated`, format jpg/png/webp, ≤ 5 MB; otherwise the file is destroyed and the upload marked `deleted`) → one transaction that locks the user's profile row, takes the lowest free position (409 if none), marks the upload `ready`, inserts the photo and recomputes the ring → `profile:{id}` dropped. A repeated confirm returns the same photo.
+- Reorder and delete rewrite the user's photo rows (delete + insert, same ids) in one locked transaction, because a plain UNIQUE (user_id, position) index is checked row by row. Delete then destroys the file and drops `purl:*` keys.
+- Variants: `thumb` (300×300 face crop), `full` (≤ 1080 px), `blurred` (`e_blur:2000`, used for both slots of a blind-date profile seen by anyone but the owner).
+- Profiles: `GET/PATCH /me/profile`, `PATCH /me/settings`, `GET /users/:id` → `{relation: self|match|admirer|stranger, profile}` from `toPublicProfile()` (src/profiles/public-profile.ts), `GET /profiles/options` (public: divisions, districts, enums).
+
 ### 4.3 PDF autofill (OCR)
 ```mermaid
 sequenceDiagram
@@ -135,7 +161,7 @@ sequenceDiagram
   A->>R: add ocr job, jobId = pdf-<id>
   WK->>R: take job
   WK->>P: status running
-  WK->>C: download PDF (signed URL)
+  WK->>C: download PDF (signed API download link)
   WK->>WK: unpdf → text layer
   alt text < 50 chars (scanned)
     loop page 1..3
@@ -147,6 +173,8 @@ sequenceDiagram
   WK->>P: pdf_imports.suggestions, status done
   WK->>R: emit notification:new (redis-emitter)
 ```
+**As built (C3 part A):** `POST /uploads/sign {kind: pdf}` (10/day) → `POST /uploads/confirm` returns the import → `GET /me/imports/:id` (poll) → the user ticks fields → `PATCH /me/profile`, and `POST /me/photos/from-import/:id` for the CV face. The worker reads at most 3 pages, copies a face crop of page 1 to a new private image (kept only if Cloudinary finds a face), then deletes the PDF. Failed last try → `failed` + PDF deleted. A reconciler re-queues lost jobs at start-up and every 5 min (D-026).
+
 The user reviews suggestions; only accepted fields go to the profile (`PATCH /me/profile`). The extractor is plain regex + labelled sections (`Name:`, `Hobbies:`, `Skills:`, …); an optional LLM step is in D-010.
 
 ### 4.4 Discover list (cursor pagination)
@@ -200,13 +228,13 @@ sequenceDiagram
     A->>P: INSERT matches (least(X,Y), greatest(X,Y)) ON CONFLICT DO NOTHING
     A->>P: INSERT notifications (match) for X and Y
   else not yet
-    A->>P: INSERT notifications (interest, anonymous) for Y
+    A->>P: INSERT notifications (interest, actor = X) for Y
   end
   A->>P: COMMIT
   A->>R: publish notification:new to Y (and X if match)
   A-->>X: {matched: true|false}
 ```
-Race: X→Y and Y→X at the same moment. Without a lock, both transactions may miss each other's uncommitted row (READ COMMITTED) and nobody gets a match. Fix: lock the ordered pair first with `pg_advisory_xact_lock(hashtext(least(X,Y) || greatest(X,Y)))`, so the second transaction waits and then sees the first one's row; `UNIQUE (user_a, user_b)` guarantees one match. Proved by a parallel test in C5.
+Race: X→Y and Y→X at the same moment. Without a lock, both transactions may miss each other's uncommitted row (READ COMMITTED) and nobody gets a match. Fix: lock the ordered pair first with `pg_advisory_xact_lock(hashtext(least(X,Y) || greatest(X,Y)))`, so the second transaction waits and then sees the first one's row; `UNIQUE (user_a, user_b)` guarantees one match. Proved by a parallel test in C3.
 
 ### 4.6 Find your best match
 **Texts (one per user, rebuilt on profile change):**
@@ -367,7 +395,7 @@ Bangladesh has well over a million university students. For a first launch assum
 1. Sign up with a university email (domain → university lookup), OTP, address, the ring (privacy defaults).
 2. Upload a scanned CV → OCR suggestions → accept.
 3. Signed private upload: show a photo URL, change the transformation → 401.
-4. Discover: tabs, cursor, double click → anonymous shot; mutual → match (advisory lock story).
+4. Discover: tabs, cursor, double click → shot (the receiver can open your profile, D-025); mutual → match (advisory lock story).
 5. Best match: two vectors, hard filters, rerank formula, cache.
 6. Chat across two api instances (Redis adapter), tickets.
 7. Report ×3 → auto-hide → admin suspends → socket kicked, audit row.

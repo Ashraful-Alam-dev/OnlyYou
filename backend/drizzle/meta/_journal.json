@@ -29,6 +29,13 @@
       "when": 1796964969305,
       "tag": "0003_universities",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796981171379,
+      "tag": "0004_contacts",
+      "breakpoints": true
     }
   ]
 }

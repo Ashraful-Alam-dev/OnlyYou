@@ -4,7 +4,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { ProfileRing, type RingGroup } from "./profile-ring";
 
-// A sample profile, to show the ring on the landing page. Real numbers come from the API in C3.
+// A sample profile, to show the ring on the landing page. Real numbers come from the API in C2.
 const SAMPLE: RingGroup[] = [
   { key: "photos", label: "Photos", score: 15, max: 25 },
   { key: "about", label: "About me", score: 16, max: 20 },
@@ -24,7 +24,7 @@ export function RingDemo() {
           setPicked(key);
           const g = SAMPLE.find((s) => s.key === key)!;
           toast(`${g.label}: ${g.score}/${g.max}`, {
-            description: g.score < g.max ? "Tap to finish this part (coming in C3)." : "Done. Look at you go! 💅",
+            description: g.score < g.max ? "Tap to finish this part (coming in C2)." : "Done. Look at you go! 💅",
           });
         }}
       />
