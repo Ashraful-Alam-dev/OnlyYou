@@ -73,3 +73,13 @@ export function placeLabel(c: { district: string | null; division: string | null
   if (c.district) return c.district;
   return c.division ? `${cap(c.division)} division` : null;
 }
+
+/** POST /match/best: a discover card plus why we think so. */
+export type BestMatch = Card & { compat: number; reasons: string[]; verdict: string };
+export type BestMatchResult = {
+  items: BestMatch[];
+  /** semantic = vectors + rerank; basic = my profile isn't embedded yet */
+  mode: "semantic" | "basic";
+  computedAt: string;
+  cached: boolean;
+};

@@ -105,7 +105,7 @@ Old C2 + C3. One commit, built in two parts; both are done and tested.
 
 ---
 
-## C3. Finding people: PDF autofill, discover, best match (`in progress: parts A and B done`)
+## C3. Finding people: PDF autofill, discover, best match (`ready for commit`)
 Old C4 + C5 + C6.
 
 ### Part A. PDF autofill: worker queues, OCR, suggestions
@@ -153,11 +153,13 @@ Old C4 + C5 + C6.
 **UI**: radar animation over a campus map + rotating funny lines (min 2.5 s), result cards flip in with compatibility % counting up.
 
 **Verification**
-- [ ] Seeded football pair rank each other top 3.
-- [ ] Hard filters hold with identical vectors (incl. location `must`).
-- [ ] With equal vectors, a same-district candidate ranks above a same-division one, which ranks above another division.
-- [ ] Bio edit re-embeds once; no edit, no embed.
-- [ ] Second search within 30 min served from cache.
+- [x] Seeded football pair rank each other top 3. *(Real model in `test/best-match.e2e-spec.ts`: he ranks her #1 among 6 women, she ranks him in her top 3 among 5 men. The pair is also in the seed; the dev database has no photos, so it can't be shown in the browser there.)*
+- [x] Hard filters hold with identical vectors (incl. location `must`). *(Also: objective compatibility, blind date fits any, their `must`, paused, completion, block.)*
+- [x] With equal vectors, a same-district candidate ranks above a same-division one, which ranks above another division.
+- [x] Bio edit re-embeds once; no edit, no embed. *(Two edits → one debounced job; a setting or age change queues nothing; the reconciler queues missing, stale and other-model rows.)*
+- [x] Second search within 30 min served from cache. *(Block drops it; the 6th fresh search in an hour → 429 with `Retry-After`.)*
+- [x] Built: `embeddings` queue + processor + reconciler in the worker, `POST /match/best`, `/match` page (radar, flip-in cards, count-up %). Details in D-028 (proposed).
+- [x] Tests: 84 unit (15 new: texts, score), integration: 8 new in `test/best-match.e2e-spec.ts`. Frontend type-check, lint and build pass. The real worker embedded the dev profiles (44 of 46 while checked); there Oishi is Tahsin's nearest woman by vector (0.68, next 0.50). Browser: signed-out `/match` → login checked; the signed-in page was not looked at (no photos in the dev database, and the sign-in needs the seed password).
 
 ---
 
@@ -215,3 +217,5 @@ Old C7 + C8.
 | 2026-12-11 | C2 part B built: `/me/profile`, `/me/settings`, `/users/:id` (privacy filter), signed uploads + photos, `/profiles/options`; details in D-024 (proposed) | — |
 | 2026-12-11 | Receivers of a shot can open the sender's profile without accepting first (D-025, replaces D-012); `GET /users/:id` relation `admirer` | User |
 | 2026-12-11 | C3 part A built: PDF autofill (mail + ocr queues, extractor, review card on `/me/edit`); details in D-026 (proposed) | — |
+| 2026-12-11 | C3 part B built: discover, shots, matches, notifications, block; details in D-027 (proposed) | — |
+| 2026-12-11 | C3 part C built: embeddings + pgvector best match, `/match`; details in D-028 (proposed) | — |

@@ -148,3 +148,20 @@ The index narrows the profile read to one objective + gender slice, and page 11 
 **The solution:** `pg_advisory_xact_lock(hashtext(least || greatest))` first: the second transaction waits, then sees the first one's row. `UNIQUE (user_a, user_b)` with `user_a < user_b` makes a second match row impossible anyway. The daily limit is a Redis `INCR` with `EXPIREAT` Dhaka midnight; a repeated shot is answered before the counter, so it costs nothing.
 **Proof:** "two simultaneous mutual shots make exactly one match" (5 pairs, both requests in parallel), "the 21st is a 429".
 **Remember:** a UNIQUE index stops duplicates; only a lock makes both sides see each other.
+
+## Problem: vector search plus WHERE filters returns too few rows (C3)
+**The problem:** an HNSW index walks the graph and returns the `ef_search` (default 40) nearest rows; the `WHERE` filters (gender, age, blocks, location `must`…) run after it. With strict filters, "the 200 nearest who pass the filters" can come back as 3 rows.
+**The solution:** pgvector 0.8's iterative scan: `SET LOCAL hnsw.iterative_scan = relaxed_order` and `hnsw.ef_search = 200` in the query's transaction, so the index keeps walking until enough rows pass the filters. `relaxed_order` may return them slightly out of order; that's fine because the rerank in TypeScript sorts them anyway. Age, gender, objective and location never go into the vectors: they are SQL filters and score terms (models are bad at numbers and places).
+**Proof:** "hard filters hold even when every vector is identical" (8 people who must not appear, 2 who must), "with equal vectors: same district > same division > another division".
+**Remember:** an approximate index answers "nearest", not "nearest that also passes my filters", unless you tell it to keep looking.
+
+## Problem: don't embed on every keystroke-save (C3)
+**The problem:** a bio saved three times in a minute would run the model three times, and a photo change (which also bumps `profiles.updated_at`) would run it for nothing.
+**The solution:** the api only queues a job for fields that go into the texts, with BullMQ deduplication in debounce mode (`ttl: 30 s, extend, replace`, plus a 30 s delay): the next edit replaces the waiting job. The job reads the profile when it runs, so the latest text wins. The worker hashes model + texts (`source_hash`) and skips the model when nothing changed, only marking the row fresh for the reconciler.
+**Proof:** "a bio edit queues one debounced job and embeds once; no edit, no embed".
+**Remember:** debounce the queue, and make the job itself cheap to run twice.
+
+## Problem: onnxruntime in Jest: "A float32 tensor's data must be type of Float32Array" (C3)
+**The problem:** Jest runs each test file in its own VM realm. onnxruntime-node (under transformers.js) creates typed arrays in the host realm, and `instanceof Float32Array` in the test realm says no.
+**The solution:** the one test file that runs the real model uses `test/onnx-environment.cjs` (a `@jest-environment` docblock): a node environment that shares the host's typed-array classes. The worker runs outside Jest and needs none of this.
+**Remember:** "X must be a Float32Array" when it clearly is one means two realms.

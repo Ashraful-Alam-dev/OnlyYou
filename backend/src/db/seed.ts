@@ -1,4 +1,4 @@
-// Seed: 1 admin + 40 verified students from 12 universities across Bangladesh, with varied
+// Seed: 1 admin + 42 verified students (incl. a football pair for best match) from 12 universities across Bangladesh, with varied
 // genders, objectives, departments, hobbies, addresses and location preferences, so discover,
 // best match and the admin demography have something to show.
 // Safe to run twice: existing emails are skipped (ON CONFLICT DO NOTHING).
@@ -66,6 +66,33 @@ const PEOPLE: [string, Gender][] = [
   ['Arka Roy', 'nonbinary'], ['Nirjhor Paul', 'man'], ['Shuvra Das', 'woman'], ['Sami Rahman', 'prefer_not'],
 ];
 const OBJECTIVES: Objective[] = ['long_term', 'casual', 'blind_date'];
+
+/**
+ * Two football fans written for each other: best match should rank them in each other's top 3
+ * (docs/plan.md C3 part C). Same campus, long term, ages inside each other's range.
+ */
+const FOOTBALL_PAIR = [
+  {
+    email: 'tahsin.football@du.ac.bd',
+    name: 'Tahsin Rahman',
+    gender: 'man' as Gender,
+    interestedIn: ['woman'] as Gender[],
+    dob: '2003-04-12',
+    department: 'Economics',
+    bio: 'Captain of the department football team. I never miss a Premier League weekend.',
+    partnerPreferences: 'Loves football, can argue about Messi and Ronaldo for hours, and comes to my matches.',
+  },
+  {
+    email: 'oishi.football@du.ac.bd',
+    name: 'Oishi Haque',
+    gender: 'woman' as Gender,
+    interestedIn: ['man'] as Gender[],
+    dob: '2004-02-20',
+    department: 'Physics',
+    bio: "Striker in the women's inter-hall football league. Football is my whole weekend.",
+    partnerPreferences: 'Plays or watches football, follows the Premier League and stays up for the World Cup.',
+  },
+];
 
 // [label, email domain, division, district, areas] of the campuses the seed users come from.
 const CAMPUSES: [string, string, Division, string, string[]][] = [
@@ -179,7 +206,35 @@ async function main() {
     await db.insert(profiles).values({ userId: u.id, ...values, completion });
     created++;
   }
-  console.log(`Students created: ${created} (skipped ${PEOPLE.length - created} existing)`);
+  for (const f of FOOTBALL_PAIR) {
+    const [u] = await db
+      .insert(users)
+      .values({ email: f.email, passwordHash: userHash, emailVerifiedAt: new Date() })
+      .onConflictDoNothing()
+      .returning();
+    if (!u) continue;
+    const { email: _email, ...rest } = f;
+    const values = {
+      ...rest,
+      universitySlug: 'du',
+      division: 'dhaka' as const,
+      district: 'Dhaka',
+      session: '2021-22',
+      phone: null,
+      profession: 'Student',
+      hobbies: ['football', 'tong cha', 'gym'],
+      lifeThoughts: 'Every match ends; the next one is always the important one.',
+      objective: 'long_term' as const,
+      ageMin: 19,
+      ageMax: 26,
+      locationScope: 'same_division' as const,
+      locationPriority: 'high' as const,
+    };
+    const completion = profileCompletion({ ...values, emailVerified: true, photoPositions: [] }).total;
+    await db.insert(profiles).values({ userId: u.id, ...values, completion });
+    created++;
+  }
+  console.log(`Students created: ${created} (skipped ${PEOPLE.length + FOOTBALL_PAIR.length - created} existing)`);
   await pool.end();
 }
 

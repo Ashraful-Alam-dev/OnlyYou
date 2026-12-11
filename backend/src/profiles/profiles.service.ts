@@ -13,7 +13,8 @@ import { ageOn, dhakaToday } from '../common/dhaka-time';
 import type { Db } from '../db/client';
 import { DB } from '../db/database.module';
 import { blocks, gender, interests, hideCampus, locationPriority, locationScope, matches, objective, photos, profiles, universities, uploads, users, visibility } from '../db/schema';
-import { discoverKeys } from '../discover/keys';
+import { bestMatchKey, discoverKeys } from '../discover/keys';
+import { EmbeddingsQueue } from '../matching/embeddings.queue';
 import { RedisService } from '../redis/redis.module';
 import { CloudinaryService, PhotoVariant } from '../uploads/cloudinary.service';
 import { Completion, profileCompletion } from './completion';
@@ -28,6 +29,9 @@ const PROFILE_TTL = 10 * 60;
 const PURL_TTL = 50 * 60;
 
 export const profileKey = (userId: string) => `profile:${userId}`;
+
+/** The fields profileToText() reads (the university never changes after sign-up). */
+const EMBEDDED_FIELDS = ['department', 'profession', 'hobbies', 'bio', 'lifeThoughts', 'objective', 'partnerPreferences'] as const;
 export const purlKeys = (publicId: string) =>
   (['thumb', 'full', 'blurred'] as PhotoVariant[]).map((v) => `purl:${publicId}:${v}`);
 
@@ -39,6 +43,7 @@ export class ProfilesService {
     @Inject(DB) private readonly db: Db,
     private readonly redis: RedisService,
     private readonly cloudinary: CloudinaryService,
+    private readonly embeddings: EmbeddingsQueue,
   ) {}
 
   // ---------- the ring ----------
@@ -72,9 +77,9 @@ export class ProfilesService {
     await tx.execute(sql`SELECT 1 FROM ${profiles} WHERE ${profiles.userId} = ${userId} FOR UPDATE`);
   }
 
-  /** Drop `profile:{id}` (and any extra keys) after the change has committed. */
+  /** Drop `profile:{id}`, my lists (and any extra keys) after the change has committed. */
   invalidate(userId: string, ...extraKeys: string[]): Promise<void> {
-    return this.redis.invalidate(profileKey(userId), ...discoverKeys(userId), ...extraKeys);
+    return this.redis.invalidate(profileKey(userId), ...discoverKeys(userId), bestMatchKey(userId), ...extraKeys);
   }
 
   // ---------- my profile ----------
@@ -166,6 +171,8 @@ export class ProfilesService {
       await this.recompute(tx, userId);
     });
     await this.invalidate(userId);
+    // Only fields that go into the best-match texts re-embed (the worker also skips unchanged text).
+    if (EMBEDDED_FIELDS.some((f) => f in dto)) await this.embeddings.request(userId);
     this.logger.log(`profile updated ${userId}: ${Object.keys(dto).join(', ') || 'nothing'}`);
     return this.mine(userId);
   }

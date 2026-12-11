@@ -11,6 +11,7 @@ import { CloudinaryModule } from './uploads/cloudinary.service';
 import { UploadsModule } from './uploads/uploads.module';
 import { UniversitiesModule } from './universities/universities.module';
 import { DiscoverModule } from './discover/discover.module';
+import { MatchingModule } from './matching/best-match';
 
 /** The api process: HTTP (and WebSocket from C4). It adds jobs but never runs them. */
 @Module({
@@ -27,6 +28,7 @@ import { DiscoverModule } from './discover/discover.module';
     UploadsModule,
     ImportsModule,
     DiscoverModule,
+    MatchingModule,
   ],
 })
 export class AppModule {}

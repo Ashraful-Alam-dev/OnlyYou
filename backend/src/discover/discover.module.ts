@@ -113,5 +113,6 @@ export class NotificationsController {
   imports: [AuthModule, ProfilesModule],
   controllers: [DiscoverController, InterestsController, NotificationsController],
   providers: [DiscoverService, InterestsService, NotificationsService],
+  exports: [DiscoverService],
 })
 export class DiscoverModule {}

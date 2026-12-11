@@ -1,6 +1,6 @@
 "use client";
 
-import { Bell, Compass } from "lucide-react";
+import { Bell, Compass, Sparkles } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { AnimatePresence, motion } from "motion/react";
@@ -78,6 +78,12 @@ export function HeaderNav() {
         className={buttonVariants({ variant: pathname === "/discover" ? "secondary" : "ghost", size: "sm" })}
       >
         <Compass /> <span className="hidden sm:inline">Discover</span>
+      </Link>
+      <Link
+        href="/match"
+        className={buttonVariants({ variant: pathname === "/match" ? "secondary" : "ghost", size: "sm" })}
+      >
+        <Sparkles /> <span className="hidden sm:inline">Best match</span>
       </Link>
       <Link href="/me/edit" className={buttonVariants({ variant: "ghost", size: "sm", className: "hidden sm:inline-flex" })}>
         Profile

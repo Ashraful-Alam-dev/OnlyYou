@@ -42,7 +42,7 @@ const FIRST_PAGE_TTL = 60;
 const NEAR_YOU_LIMIT = 10;
 
 
-type Row = {
+export type Row = {
   user_id: string;
   name: string;
   dob: string;
@@ -121,7 +121,6 @@ export class DiscoverService {
     { cursor, limit, extra }: { cursor?: { c: string; i: string } | null; limit: number; extra?: SQL },
   ): Promise<Row[]> {
     const today = dhakaToday();
-    const myAge = ageOn(me.dob, today);
     const res = await this.db.execute<Row>(sql`
       SELECT p.user_id, p.name, p.dob, p.gender, uni.short_name AS uni, p.department, p.division, p.district,
              p.objective, p.hobbies, p.bio, up.public_id, p.created_at::text AS created_at,
@@ -133,27 +132,7 @@ export class DiscoverService {
       JOIN uploads up ON up.id = ph.upload_id
       LEFT JOIN universities uni ON uni.slug = p.university_slug
       WHERE p.objective = ${objective}
-        AND p.gender = ANY(${pgArray(me.interestedIn)}::gender[])
-        AND ${me.gender}::gender = ANY(p.interested_in)
-        AND p.dob > ${today}::date - make_interval(years => ${me.ageMax + 1})
-        AND p.dob <= ${today}::date - make_interval(years => ${me.ageMin})
-        AND ${myAge} BETWEEN p.age_min AND p.age_max
-        AND p.completion >= ${MIN_COMPLETION} AND p.paused_at IS NULL AND p.hidden_at IS NULL
-        AND (${me.locationPriority} <> 'must' OR ${inScope(me.locationScope, me)})
-        AND (p.location_priority <> 'must' OR ${theirScopeHasMe(me)})
-        AND NOT (${campusClash(me.hideCampus, me)})
-        AND NOT ((
-          (p.hide_campus = 'my_university' AND p.university_slug = ${me.universitySlug})
-          OR (p.hide_campus = 'my_department' AND p.university_slug = ${me.universitySlug}
-              AND lower(p.department) = lower(${me.department}))
-        ) IS TRUE)
-        AND u.status = 'active' AND u.deleted_at IS NULL AND u.email_verified_at IS NOT NULL
-        AND p.user_id <> ${me.userId}
-        AND NOT EXISTS (
-          SELECT 1 FROM blocks b
-          WHERE (b.blocker_id = ${me.userId} AND b.blocked_id = p.user_id)
-             OR (b.blocker_id = p.user_id AND b.blocked_id = ${me.userId})
-        )
+        AND ${listableFor(me, today)}
         ${extra ? sql`AND ${extra}` : sql``}
         ${cursor ? sql`AND (p.created_at, p.user_id) < (${cursor.c}::timestamptz, ${cursor.i}::uuid)` : sql``}
       ORDER BY p.created_at DESC, p.user_id DESC
@@ -188,6 +167,38 @@ export class DiscoverService {
       };
     });
   }
+}
+
+/**
+ * Everyone `p` that `me` may be shown, both ways (system_design §4.4): gender, age, completion,
+ * paused/hidden, location `must`, hide my campus, account state and blocks. Discover adds the
+ * objective tab; best match adds "objective compatible". Needs `profiles p` and `users u`.
+ */
+export function listableFor(me: Profile, today: string): SQL {
+  const myAge = ageOn(me.dob, today);
+  return sql`(
+    p.gender = ANY(${pgArray(me.interestedIn)}::gender[])
+    AND ${me.gender}::gender = ANY(p.interested_in)
+    AND p.dob > ${today}::date - make_interval(years => ${me.ageMax + 1})
+    AND p.dob <= ${today}::date - make_interval(years => ${me.ageMin})
+    AND ${myAge} BETWEEN p.age_min AND p.age_max
+    AND p.completion >= ${MIN_COMPLETION} AND p.paused_at IS NULL AND p.hidden_at IS NULL
+    AND (${me.locationPriority} <> 'must' OR ${inScope(me.locationScope, me)})
+    AND (p.location_priority <> 'must' OR ${theirScopeHasMe(me)})
+    AND NOT (${campusClash(me.hideCampus, me)})
+    AND NOT ((
+      (p.hide_campus = 'my_university' AND p.university_slug = ${me.universitySlug})
+      OR (p.hide_campus = 'my_department' AND p.university_slug = ${me.universitySlug}
+          AND lower(p.department) = lower(${me.department}))
+    ) IS TRUE)
+    AND u.status = 'active' AND u.deleted_at IS NULL AND u.email_verified_at IS NOT NULL
+    AND p.user_id <> ${me.userId}
+    AND NOT EXISTS (
+      SELECT 1 FROM blocks b
+      WHERE (b.blocker_id = ${me.userId} AND b.blocked_id = p.user_id)
+         OR (b.blocker_id = p.user_id AND b.blocked_id = ${me.userId})
+    )
+  )`;
 }
 
 /** A JS array as ONE text parameter (drizzle would spread it into a list). Enum values only. */

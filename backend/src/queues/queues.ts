@@ -5,12 +5,13 @@ import type { OtpMail } from '../mail/mail.module';
 
 /**
  * BullMQ queues (system_design.md §2). The api only adds jobs; the worker runs them (D-002).
- * More queues (embeddings, notifications, scheduled) arrive with the features that use them.
+ * More queues (notifications, scheduled) arrive with the features that use them.
  */
-export const QUEUE = { mail: 'mail', ocr: 'ocr' } as const;
+export const QUEUE = { mail: 'mail', ocr: 'ocr', embeddings: 'embeddings' } as const;
 
 export type MailJob = OtpMail;
 export type OcrJob = { importId: string };
+export type EmbedJob = { userId: string };
 
 /**
  * Shared settings: the same Redis as the cache, keys under "<REDIS_PREFIX>:" so FeePay and the
@@ -32,6 +33,9 @@ const DEFAULTS: Record<keyof typeof QUEUE, DefaultJobOptions> = {
   // pdf_imports in PostgreSQL holds the status and the error, so Redis keeps nothing. That also
   // frees the job id `pdf-<id>`, so the reconciler can add it again.
   ocr: { attempts: 3, backoff: { type: 'exponential', delay: 10_000 }, removeOnComplete: true, removeOnFail: true },
+  // The model may still be downloading on a fresh worker: 3 tries. profile_embeddings is the
+  // record (the reconciler re-queues stale rows), so Redis keeps nothing.
+  embeddings: { attempts: 3, backoff: { type: 'exponential', delay: 15_000 }, removeOnComplete: true, removeOnFail: true },
 };
 
 export const registerQueues = (...names: (keyof typeof QUEUE)[]) =>

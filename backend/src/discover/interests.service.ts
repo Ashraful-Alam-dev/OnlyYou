@@ -16,7 +16,7 @@ import { RedisService } from '../redis/redis.module';
 import { ProfilesService } from '../profiles/profiles.service';
 import { dhakaMidnightAfter } from './cursor';
 import { DiscoverService } from './discover.service';
-import { discoverKeys } from './keys';
+import { bestMatchKey, discoverKeys } from './keys';
 
 export const SHOTS_PER_DAY = 20;
 const shotsKey = (userId: string, day: string) => `shots:${userId}:${day}`;
@@ -171,7 +171,7 @@ export class InterestsService {
         .where(and(eq(matches.userA, a), eq(matches.userB, b), isNull(matches.unmatchedAt)));
       await this.dropShots(tx, me, target);
     });
-    await this.redis.invalidate(...discoverKeys(me), ...discoverKeys(target));
+    await this.redis.invalidate(...discoverKeys(me), ...discoverKeys(target), bestMatchKey(me), bestMatchKey(target));
     this.logger.log(`block ${me} → ${target}`);
   }
 

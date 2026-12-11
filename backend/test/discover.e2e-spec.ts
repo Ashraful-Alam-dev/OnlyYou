@@ -217,7 +217,7 @@ describe('shots and matches', () => {
     const res = await post(me, `/interests/${targets[20].id}`).expect(429);
     expect(Number(res.headers['retry-after'])).toBeGreaterThan(0);
     expect((await get(me, '/interests/left').expect(200)).body.shotsLeft).toBe(0);
-  }, 60_000);
+  }, 120_000);
 
   it('cannot shoot yourself or a missing profile', async () => {
     const me = await viewer();

@@ -186,3 +186,15 @@ Status is **Accepted** (you approved) or **Proposed** (waiting for your yes). On
 - **Near you row** (priority `high`, scope not `anywhere`): up to 10 people inside my scope, above the full list. The "Near me" chips filter the whole list by district, division or university.
 - **The profile page** is `/u/[id]`; the match dialog links there until chat exists.
 **Revisit when:** lists feel stale (then push over WebSocket), or users want to hide people they already shot.
+
+## D-028: Best match details (2026-12-11) · Proposed
+**Context:** C3 Part C left some behaviour open. Built as below; say if you want any changed.
+**Decisions:**
+- **Who may search:** the same bar as discover (gender, who you're into, ≥ 60%); otherwise 422 `profile_incomplete`. Candidates pass the discover hard filters plus "objective compatible" (same objective, or either side on a blind date).
+- **Embeddings** run in the worker's `embeddings` queue. The api queues a job only when a field that goes into the texts changes (department, profession, hobbies, bio, life thoughts, objective, partner preferences), with a **30 s debounce** (BullMQ deduplication: a new edit replaces the waiting job and restarts the timer). The worker skips the model when `source_hash` (model + both texts) is unchanged. A reconciler (start-up + every 5 min) queues profiles with no embedding, an embedding older than the profile, or one from another model.
+- **Cache and limit:** `bestmatch:{id}` for 30 min. Only cache misses count against **5 fresh searches an hour**; "Search again" skips the cache and counts. The cache is dropped when my embedding, my profile or settings change, and on block (both sides).
+- **No embedding for me yet** (new profile, model down): the list is ranked by the SQL terms only (location, objective, hobbies, age, scaled to 0..1) and the page says so (`mode: basic`). Candidates without an embedding are left out of semantic results until the reconciler catches up.
+- **HNSW with filters:** `hnsw.ef_search = 200` and `hnsw.iterative_scan = relaxed_order` (pgvector 0.8 on Neon) inside the query's transaction, so strict filters still return up to 200 candidates; the rerank fixes the order.
+- **Reasons** (at most 4): same district / division, same campus / department, shared hobbies, same objective, then up to 2 meaningful words in both "what I want" and "who they are".
+- **Page:** `/match`, header link "Best match". Opening it shows the cached result if there is one (still behind the 2.5 s radar); "Search again" runs a fresh search.
+**Revisit when:** Bangla text matters (switch the model, D-009), or people want to filter best match by objective.

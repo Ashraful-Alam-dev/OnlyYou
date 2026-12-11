@@ -24,6 +24,7 @@
     "db:seed": "nest build && node dist/db/seed.js"
   },
   "dependencies": {
+    "@huggingface/transformers": "^4.3.2",
     "@nestjs/bullmq": "^12.0.2",
     "@nestjs/common": "^12.0.1",
     "@nestjs/config": "^12.1.1",

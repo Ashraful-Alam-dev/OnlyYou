@@ -1,5 +1,6 @@
 import { Body, Controller, Get, Module, Param, ParseUUIDPipe, Patch, UseGuards } from '@nestjs/common';
 import { AuthModule } from '../auth/auth.module';
+import { EmbeddingsQueueModule } from '../matching/embeddings.queue';
 import { Auth, NotSuspendedGuard, Public, VerifiedGuard } from '../auth/guards';
 import type { AccessClaims } from '../auth/tokens';
 import { UpdateProfileDto, UpdateSettingsDto } from './dto';
@@ -52,7 +53,7 @@ export class ProfileOptionsController {
 }
 
 @Module({
-  imports: [AuthModule],
+  imports: [AuthModule, EmbeddingsQueueModule],
   controllers: [MeController, UsersController, ProfileOptionsController],
   providers: [ProfilesService],
   exports: [ProfilesService],
