@@ -105,7 +105,7 @@ Old C2 + C3. One commit, built in two parts; both are done and tested.
 
 ---
 
-## C3. Finding people: PDF autofill, discover, best match (`in progress: part A done`)
+## C3. Finding people: PDF autofill, discover, best match (`in progress: parts A and B done`)
 Old C4 + C5 + C6.
 
 ### Part A. PDF autofill: worker queues, OCR, suggestions
@@ -136,10 +136,12 @@ Old C4 + C5 + C6.
 **UI**: objective tabs, infinite scroll with skeleton cards, cards animate in, click = profile / double-click or ❤️ = shot (heart burst animation), "It's a match!" modal with confetti, notification bell with badge, empty state "Everyone's in class. Try another tab."
 
 **Verification**
-- [ ] Gender and age filters hold both ways; hidden department works.
-- [ ] 100 users paged with 20 inserts in between → no duplicates, no gaps.
-- [ ] Two simultaneous mutual shots → exactly one match.
-- [ ] 21st shot → 429; blocked users vanish everywhere.
+- [x] Gender and age filters hold both ways; hidden department works. *(Also: their age range, completion, photo, paused, hidden, objective, location `must` both ways, hide-my-university both ways.)*
+- [x] 100 users paged with 20 inserts in between → no duplicates, no gaps.
+- [x] Two simultaneous mutual shots → exactly one match. *(5 pairs in parallel; 2 match notifications each time.)*
+- [x] 21st shot → 429; blocked users vanish everywhere. *(429 with `Retry-After` to Dhaka midnight; a repeated shot is free. Blocked: discover, profile, shot, notifications, badge and matches, both ways.)*
+- [x] EXPLAIN with and without the index in `learning.md`. Details in D-027 (proposed).
+- [x] Tests: 69 unit (8 new: cursor), 94 integration (10 new in `test/discover.e2e-spec.ts`). Frontend type-check, lint and build pass. Browser: signed-out header and `/discover` → login checked; the signed-in pages still need a look (the dev database has no photos, so the list is empty there).
 
 ### Part C. Find your best match: embeddings + pgvector
 **Goals**

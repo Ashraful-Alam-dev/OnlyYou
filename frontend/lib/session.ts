@@ -1,6 +1,6 @@
 import "server-only";
 import { cookies } from "next/headers";
-import { redirect } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { API_URL } from "./api";
 import type { Me } from "./client-api";
 
@@ -23,6 +23,7 @@ export async function serverApi<T>(path: string, returnPath: string): Promise<T>
   });
   if (res.status === 401) redirect(renew);
   if (res.status === 403) redirect("/login?reason=suspended");
+  if (res.status === 404) notFound();
   if (!res.ok) throw new Error(`API answered ${res.status}`);
   return (await res.json()) as T;
 }

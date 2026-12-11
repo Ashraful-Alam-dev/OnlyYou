@@ -127,3 +127,24 @@ For every job processor, also write: (1) its side effect, (2) what makes a secon
 **Proof:** live check (scanned PDF → page PNG 200 → OCR in ~2 s → name, phone, department, hobbies), "no face: the copy is deleted…" (PDF upload row `deleted`), "only the first 3 pages are read".
 **Trade-offs:** the user can't re-run autofill on the same file; they upload it again.
 **Remember:** keep the result, not the document.
+
+## Problem: paging a list that grows while you scroll (C3)
+**The problem:** `OFFSET 20` pages shift when someone signs up mid-scroll (a repeat or a skip), and get slower the deeper you go.
+**The solution:** keyset paging on `(created_at, user_id)`: the cursor is the last row's pair and the next page is `WHERE (created_at, user_id) < (cursor)`. Two traps: the `created_at` in the cursor is PostgreSQL's own text (`created_at::text`), because a JS `Date` drops the microseconds and the next page would repeat or skip rows; and `user_id` breaks ties (one `INSERT` of many rows gives them all the same `now()`).
+**Proof:** "100 users paged with 20 inserts in between: no duplicates, no gaps" (the test inserts each batch in one statement, so ties are real).
+**EXPLAIN** (20,000 generated profiles on `neondb_test`, in a transaction rolled back; ~1/6 match the viewer):
+
+| | first page | page 11 (cursor) |
+|---|---|---|
+| with `profiles_discover_idx` | bitmap index scan, 1,706 index rows → 6.9 ms | 1,505 index rows → 7–13 ms |
+| index dropped | seq scan of all 20,000 profiles → 9.6 ms | seq scan → 8.6–10 ms |
+
+The index narrows the profile read to one objective + gender slice, and page 11 costs the same as page 1 (no OFFSET). The plan still joins every match (~800) to photos/users, then keeps the top 21 with a heap sort, because the most selective filters (date of birth, `interested_in`, their age range) are not in the index. At this size both are under 15 ms; the gain grows with the table.
+**Trade-offs:** no "jump to page 7"; a cursor is only good for the same filters.
+**Remember:** a cursor must carry the exact sort key, at full precision, plus a unique tie-breaker.
+
+## Problem: two mutual shots at the same moment (C3)
+**The problem:** X shoots Y while Y shoots X. Under READ COMMITTED each transaction can miss the other's uncommitted row, so nobody gets a match.
+**The solution:** `pg_advisory_xact_lock(hashtext(least || greatest))` first: the second transaction waits, then sees the first one's row. `UNIQUE (user_a, user_b)` with `user_a < user_b` makes a second match row impossible anyway. The daily limit is a Redis `INCR` with `EXPIREAT` Dhaka midnight; a repeated shot is answered before the counter, so it costs nothing.
+**Proof:** "two simultaneous mutual shots make exactly one match" (5 pairs, both requests in parallel), "the 21st is a 429".
+**Remember:** a UNIQUE index stops duplicates; only a lock makes both sides see each other.

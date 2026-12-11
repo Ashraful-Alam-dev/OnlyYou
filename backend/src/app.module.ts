@@ -10,6 +10,7 @@ import { ProfilesModule } from './profiles/profiles.module';
 import { CloudinaryModule } from './uploads/cloudinary.service';
 import { UploadsModule } from './uploads/uploads.module';
 import { UniversitiesModule } from './universities/universities.module';
+import { DiscoverModule } from './discover/discover.module';
 
 /** The api process: HTTP (and WebSocket from C4). It adds jobs but never runs them. */
 @Module({
@@ -25,6 +26,7 @@ import { UniversitiesModule } from './universities/universities.module';
     ProfilesModule,
     UploadsModule,
     ImportsModule,
+    DiscoverModule,
   ],
 })
 export class AppModule {}

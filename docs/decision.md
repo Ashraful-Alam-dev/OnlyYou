@@ -174,3 +174,15 @@ Status is **Accepted** (you approved) or **Proposed** (waiting for your yes). On
 - **Progress:** the page asks `GET /me/imports/:id` every 1.5 s (2 min at most). The `ocr_done` notification over WebSocket comes with notifications in Part B.
 - **Retries:** 3 tries with backoff; a reconciler at worker start and every 5 min re-queues imports whose job was lost.
 **Revisit when:** autofill misses too much on real CVs (then the optional AI step in D-010).
+
+## D-027: Discover, shots and notifications details (2026-12-11) · Proposed
+**Context:** C3 Part B left some behaviour open. Built as below; say if you want any changed.
+**Decisions:**
+- **You browse only from a profile you could be listed with:** gender, who you're into and ≥ 60% (with a profile photo). Otherwise `/discover` and shots answer 422 `profile_incomplete` and the page links to the ring.
+- **People you already shot at stay in the list** with a filled ❤️; people who shot at you get a "Shot at you 👀" badge (D-025).
+- **Unmatch forgets both shots**, so the pair can start over; shooting again revives the same match row. **Block** ends any match, forgets shots, and hides the other person from discover, profile, shots, notifications and matches, both ways.
+- **Notifications are polled** (badge every 30 s and on tab focus; the list on opening the bell, which marks them read). WebSocket push comes with chat in C4. The unread count is a capped `COUNT` (≤ 99) in PostgreSQL, not a Redis counter.
+- **First discover page cached 60 s** (`discover:{id}:{objective}:first`), dropped on my profile change, shot, block or unmatch.
+- **Near you row** (priority `high`, scope not `anywhere`): up to 10 people inside my scope, above the full list. The "Near me" chips filter the whole list by district, division or university.
+- **The profile page** is `/u/[id]`; the match dialog links there until chat exists.
+**Revisit when:** lists feel stale (then push over WebSocket), or users want to hide people they already shot.

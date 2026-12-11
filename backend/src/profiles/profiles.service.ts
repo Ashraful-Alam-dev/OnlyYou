@@ -13,6 +13,7 @@ import { ageOn, dhakaToday } from '../common/dhaka-time';
 import type { Db } from '../db/client';
 import { DB } from '../db/database.module';
 import { blocks, gender, interests, hideCampus, locationPriority, locationScope, matches, objective, photos, profiles, universities, uploads, users, visibility } from '../db/schema';
+import { discoverKeys } from '../discover/keys';
 import { RedisService } from '../redis/redis.module';
 import { CloudinaryService, PhotoVariant } from '../uploads/cloudinary.service';
 import { Completion, profileCompletion } from './completion';
@@ -73,7 +74,7 @@ export class ProfilesService {
 
   /** Drop `profile:{id}` (and any extra keys) after the change has committed. */
   invalidate(userId: string, ...extraKeys: string[]): Promise<void> {
-    return this.redis.invalidate(profileKey(userId), ...extraKeys);
+    return this.redis.invalidate(profileKey(userId), ...discoverKeys(userId), ...extraKeys);
   }
 
   // ---------- my profile ----------
@@ -200,7 +201,14 @@ export class ProfilesService {
     }
     const mode = photoMode(model, relation);
     const urls = await this.signedUrls(model.photos.map((p) => p.publicId), mode);
-    return { relation, profile: toPublicProfile(model, relation, urls, dhakaToday()) };
+    const [mine] =
+      relation === 'self'
+        ? []
+        : await this.db
+            .select({ x: sql`1` })
+            .from(interests)
+            .where(and(eq(interests.fromId, viewerId), eq(interests.toId, targetId)));
+    return { relation, shot: Boolean(mine), profile: toPublicProfile(model, relation, urls, dhakaToday()) };
   }
 
   /**
@@ -233,6 +241,19 @@ export class ProfilesService {
       .where(and(eq(interests.fromId, targetId), eq(interests.toId, viewerId)))
       .limit(1);
     return shot ? 'admirer' : 'stranger';
+  }
+
+  /**
+   * Name + profile-photo thumbnail for lists (matches, notifications), or null when nobody else may
+   * see this user any more (deleted, suspended, hidden).
+   */
+  async miniCard(userId: string, relation: Relation) {
+    const model = await this.readModel(userId);
+    if (!model || !model.visible || model.hidden) return null;
+    const mode = photoMode(model, relation);
+    const first = model.photos.find((p) => p.position === 0);
+    const urls = first ? await this.signedUrls([first.publicId], mode) : new Map<string, PhotoUrls>();
+    return { id: userId, name: model.name, photoMode: mode, photo: first ? urls.get(first.publicId)!.thumb : null };
   }
 
   /** The cached `profile:{id}` read model (before the privacy filter, never sent as is). */

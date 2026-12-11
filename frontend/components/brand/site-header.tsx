@@ -1,5 +1,8 @@
 import Link from "next/link";
+import { Suspense } from "react";
+import { Skeleton } from "@/components/ui/skeleton";
 import { buttonVariants } from "@/components/ui/button";
+import { HeaderNav } from "./header-nav";
 import { Logo } from "./logo";
 import { ThemeToggle } from "./theme-toggle";
 
@@ -12,12 +15,10 @@ export function SiteHeader() {
           <Link href="/status" className={buttonVariants({ variant: "ghost", size: "sm", className: "hidden sm:inline-flex" })}>
             System status
           </Link>
-          <Link href="/login" className={buttonVariants({ variant: "ghost", size: "sm" })}>
-            Log in
-          </Link>
-          <Link href="/signup" className={buttonVariants({ size: "sm" })}>
-            Sign up
-          </Link>
+          {/* usePathname() on a dynamic route (/u/[id]) needs its own boundary (cacheComponents). */}
+          <Suspense fallback={<Skeleton className="h-8 w-28" />}>
+            <HeaderNav />
+          </Suspense>
           <ThemeToggle />
         </nav>
       </div>

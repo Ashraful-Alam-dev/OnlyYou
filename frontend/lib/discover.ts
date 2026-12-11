@@ -1,0 +1,75 @@
+// Shapes of the discover / shots / notifications api (backend/src/discover).
+import type { Objective, Photo } from "./profile";
+
+export type PhotoMode = "clear" | "blurred";
+export type Near = "district" | "division" | "university";
+
+export type Card = {
+  id: string;
+  name: string;
+  age: number;
+  gender: string | null;
+  university: string | null;
+  department: string | null;
+  division: string | null;
+  district: string | null;
+  objective: Objective | null;
+  hobbies: string[];
+  bio: string | null;
+  photoMode: PhotoMode;
+  photo: string;
+  shot: boolean;
+  admirer: boolean;
+};
+
+export type DiscoverPage = { items: Card[]; nextCursor: string | null; nearYou: Card[] };
+export type ShotResult = { matched: boolean; matchId: string | null; shotsLeft: number };
+
+export type MiniUser = { id: string; name: string; photoMode: PhotoMode; photo: string | null };
+
+export type AppNotification = {
+  id: number;
+  type: "interest" | "match" | "message" | "ocr_done" | "cupid_drop" | "birthday" | "system";
+  read: boolean;
+  createdAt: string;
+  data: Record<string, unknown>;
+  actor: MiniUser | null;
+};
+
+export type Relation = "self" | "match" | "admirer" | "stranger";
+
+/** GET /users/:id */
+export type ProfileView = {
+  relation: Relation;
+  shot: boolean;
+  profile: {
+    id: string;
+    name: string;
+    age: number;
+    gender: string | null;
+    university: { name: string; shortName: string } | null;
+    department: string | null;
+    session: string | null;
+    division: string | null;
+    district: string | null;
+    area?: string;
+    profession: string | null;
+    bio: string | null;
+    hobbies: string[];
+    lifeThoughts: string | null;
+    objective: Objective | null;
+    partnerPreferences: string | null;
+    phone?: string;
+    email?: string;
+    photoMode: PhotoMode;
+    photos: Photo[];
+  };
+};
+
+export const cap = (s: string | null | undefined) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : "");
+
+/** "Dhaka, Dhaka" → "Dhaka"; "Sylhet division" when only the division is known. */
+export function placeLabel(c: { district: string | null; division: string | null }): string | null {
+  if (c.district) return c.district;
+  return c.division ? `${cap(c.division)} division` : null;
+}
