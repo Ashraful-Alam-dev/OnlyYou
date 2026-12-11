@@ -5,20 +5,22 @@ A funny, safe dating app for **university students across Bangladesh**. Sign up 
 > This file describes the project **as of the latest commit**.
 
 ## Current state
-**C0 (environment) and C1 (foundation) are ready for commit.** Development is paused after C1 for plan review; D-020 (refresh tokens and cookies, for C2) is still **Proposed**.
+C0 and C1 are committed. The plan is now C0 + 4 commits. **C2 is ready for commit:** auth, profile, privacy and photos are done and tested.
 
 ## What works
 - **API** (`backend`, port 4100): validates every env var at start-up (a bad value exits with code 1); `GET /api/health` checks PostgreSQL, pgvector, Redis and Cloudinary.
-- **Worker** (`backend`, no HTTP): boots with the scheduler (Asia/Dhaka); real jobs arrive in C4.
+- **Worker** (`backend`, no HTTP): boots with the scheduler (Asia/Dhaka); real jobs arrive in C3.
 - **Database**: 20 tables on Neon with pgvector + citext, including 39 universities (all 8 divisions) whose email domains decide who can join; the database itself rejects under-18 profiles, bad phone numbers, a district without a division, an unknown university, duplicate emails in any case, a match stored twice, and any change to the audit log.
+- **Auth (C2)**: sign up with a university email (domain → university; unknown university → request form; gmail etc. refused), 18+ in Dhaka time, 6-digit email OTP via Brevo (HMAC-hashed, 5 tries, resend 1/min), login, forgot/reset password, logout and logout everywhere. Sessions: 15-min access JWT + 7-day rotated refresh token with reuse detection, `HttpOnly; Secure; SameSite=Lax` cookies, Redis deny-list for instant logout, sliding-window rate limits with `Retry-After`, CSRF (Origin check + JSON only), HSTS in production, audit rows for every auth event.
+- **Profile (C2)**: `GET/PATCH /api/me/profile` (division → district checked against the 64 districts, age range, session like 2021-22, hobbies as tags), `PATCH /api/me/settings` (phone/email/area visibility, ghost mode, hide my campus), `GET /api/users/:id` through one privacy filter (age not date of birth; phone/email/area only per visibility; 404 for blocked, hidden, paused-to-strangers or suspended; someone who shot at you can be opened without shooting back), profile cache `profile:{id}` (10 min, dropped after each change), the ring total stored on every change.
+- **Photos (C2)**: signed upload straight from the browser to private Cloudinary (`type: authenticated`, jpg/png/webp), confirm checks Cloudinary's response signature and the stored size (≤ 5 MB) and format; 1 profile + 4 extra, reorder, delete (the file is deleted too); signed thumb/full URLs (blurred for blind-date profiles) cached 50 min.
 - **Seed**: 1 admin (`admin@onlyyou.app`) + 40 students from 12 universities, with addresses and location preferences; passwords are the `SEED_*` values in `backend/.env`.
-- **Web** (`frontend`, port 3100): shadcn/ui (Base UI) + shadcn-table + motion; landing page with an animated profile ring, `/status` page with a shadcn-table, skeleton loading, error retry and toasts; dark mode.
-- **Tests**: 18 unit + 22 integration tests against `neondb_test` and Redis (`oy-test:` prefix).
+- **Web** (`frontend`, port 3100): shadcn/ui (Base UI) + shadcn-table + motion; landing page with an animated profile ring; `/signup`, `/verify` (6 boxes, shake on a wrong code, resend countdown), `/login`, `/forgot`, `/reset`, the signed-in `/onboarding` profile ring (tap an arc to jump to that section), `/me/edit` (sections with their own Save, photo grid with drag/arrow reorder and per-tile upload progress) and `/me/settings` (privacy, ghost mode, hide my campus); silent session renewal (`/api/auth/renew`); `/status` page with a shadcn-table, skeleton loading, error retry and toasts; dark mode.
+- **Tests**: 42 unit + 77 integration tests against `neondb_test` and Redis (`oy-test:` prefix); email is faked in tests; one photo test uploads a real 1×1 PNG to Cloudinary to prove tampered URLs get 401.
 
 ## Planned features
-- Sign up: name, university email (domain → university, OTP verified), date of birth (18+), phone (optional).
 - **Address as a priority preference**: division + district (+ private area); partner location `anywhere` / same division / same district / same university, as a `must` filter or a `high`-priority ranking factor.
-- Profile ring that guides you to 100%; PDF upload with OCR autofill; 1 + 4 private photos.
+- PDF upload with OCR autofill (and a profile-photo suggestion from the PDF).
 - Discover by objective (long term · casual · blind date) with cursor pagination; click = profile, double click = shot.
 - Mutual shots → match → real-time chat (WebSocket).
 - **Find your best match**: semantic search (pgvector) with a radar loading screen.

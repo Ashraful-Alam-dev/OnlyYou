@@ -24,3 +24,14 @@ export function domainCandidates(email: string): string[] {
   for (let i = 0; i <= labels.length - 2; i++) out.push(labels.slice(i).join('.'));
   return out;
 }
+
+/** Free email providers: never a university, so "request my university" makes no sense for them. */
+const WEBMAIL = new Set([
+  'gmail.com', 'googlemail.com', 'yahoo.com', 'ymail.com', 'outlook.com', 'hotmail.com', 'live.com',
+  'msn.com', 'icloud.com', 'me.com', 'aol.com', 'proton.me', 'protonmail.com', 'gmx.com', 'mail.com',
+  'yandex.com', 'zoho.com',
+]);
+
+export function isWebmail(domain: string | null): boolean {
+  return domain !== null && WEBMAIL.has(domain);
+}

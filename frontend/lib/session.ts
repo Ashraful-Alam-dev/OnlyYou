@@ -1,0 +1,33 @@
+import "server-only";
+import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
+import { API_URL } from "./api";
+import type { Me } from "./client-api";
+
+const ACCESS_COOKIES = ["oy_at", "__Host-oy_at"];
+
+/**
+ * GET `/api${path}` as the signed-in user, from a server-rendered page. No access cookie
+ * (expired after 15 min) or a 401 → /api/auth/renew, which rotates the refresh token and comes
+ * back to `returnPath`. Reads cookies, so call it inside a <Suspense> boundary (cacheComponents).
+ */
+export async function serverApi<T>(path: string, returnPath: string): Promise<T> {
+  const jar = await cookies();
+  const access = ACCESS_COOKIES.map((n) => jar.get(n)).find(Boolean);
+  const renew = `/api/auth/renew?next=${encodeURIComponent(returnPath)}`;
+  if (!access) redirect(renew);
+
+  const res = await fetch(`${API_URL}/api${path}`, {
+    headers: { cookie: `${access.name}=${access.value}` },
+    cache: "no-store",
+  });
+  if (res.status === 401) redirect(renew);
+  if (res.status === 403) redirect("/login?reason=suspended");
+  if (!res.ok) throw new Error(`API answered ${res.status}`);
+  return (await res.json()) as T;
+}
+
+/** The signed-in user (or a redirect to renew / login). */
+export function requireUser(path: string): Promise<Me> {
+  return serverApi<Me>("/auth/me", path);
+}

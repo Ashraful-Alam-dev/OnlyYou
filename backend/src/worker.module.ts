@@ -9,11 +9,11 @@ class HeartbeatCron {
 
   @Cron('0 */10 * * * *', { name: 'heartbeat', timeZone: 'Asia/Dhaka' })
   beat() {
-    this.logger.log('worker heartbeat (real jobs arrive in C4 and C8)');
+    this.logger.log('worker heartbeat (real jobs arrive in C3 and C4)');
   }
 }
 
-/** The worker process: BullMQ processors (from C4) and every cron. No HTTP. */
+/** The worker process: BullMQ processors (from C3) and every cron. No HTTP. */
 @Module({
   imports: [CoreModule, ScheduleModule.forRoot()],
   providers: [HeartbeatCron],

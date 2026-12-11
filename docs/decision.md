@@ -20,7 +20,7 @@ Status is **Accepted** (you approved) or **Proposed** (waiting for your yes). On
 **Options:** (a) in-memory cache + Redis for queues; (b) **Redis for all shared state**; (c) PostgreSQL for everything (pg-boss, LISTEN/NOTIFY).
 **Decision:** (b). One free Redis Cloud database, `maxmemory-policy noeviction`, every cache key with a TTL, key prefixes per concern (`c:`, `rl:`, `bull:`, `io:`).
 **Complexity cost:** Redis down = chat and rate-limited routes down (fail closed). Free plan ~30 MB.
-**Shared with FeePay (your call, 2026-12-11):** both learning projects use the same Redis Cloud database. Every OnlyYou key, BullMQ queue and Socket.IO channel starts with `REDIS_PREFIX=os` (tests: `oy-test`), so neither app can read or delete the other's keys. Never run `FLUSHDB`; tests delete only `oy-test:*`. The 30 MB is now shared.
+**Shared with FeePay (your call, 2026-12-11):** both learning projects use the same Redis Cloud database. Every OnlyYou key, BullMQ queue and Socket.IO channel starts with `REDIS_PREFIX=oy` (tests: `oy-test`), so neither app can read or delete the other's keys. Never run `FLUSHDB`; tests delete only `oy-test:*`. The 30 MB is now shared.
 **Revisit when:** memory > 70% → split cache into a second Redis with `allkeys-lru`.
 
 ## D-004: Files: Cloudinary `type: authenticated` + signed upload from the browser (2026-12-11) · Accepted
@@ -63,14 +63,14 @@ Status is **Accepted** (you approved) or **Proposed** (waiting for your yes). On
 
 ## D-010: PDF field extraction: rules first, LLM optional (2026-12-11) · Accepted
 **Options:** (a) regex + labelled sections (free, predictable, weak on free-form CVs); (b) send OCR text to an LLM (Gemini free tier / Claude) to return JSON (much better, needs a key, sends personal data to a third party); (c) both: rules, then LLM only if the user ticks "use AI to read my PDF".
-**Decision:** (a) in C4; (c) later if you want it.
+**Decision:** (a) in C3; (c) later if you want it.
 
 ## D-011: WebSocket auth with a short ticket (2026-12-11) · Accepted
 **Context:** the browser calls the api through the Next.js proxy (same origin, cookies), but Next rewrites don't carry WebSockets reliably.
 **Options:** (a) socket sends the access cookie cross-origin (needs CORS credentials, breaks if api is on another site); (b) **`POST /api/realtime/ticket` → random 60 s single-use ticket in Redis → `io(WS_URL, {auth: {ticket}})`**; (c) put the JWT in the socket query string (ends up in logs).
 **Decision:** (b).
 
-## D-012: Shots are anonymous until mutual (2026-12-11) · Accepted
+## D-012: Shots are anonymous until mutual (2026-12-11) · Replaced by D-025
 **Context:** you said a double click "will send an interested notification to that user". Showing who shot can feel pushy and invites harassment on a small campus.
 **Options:** (a) notification names the sender; (b) **"Someone shot their shot at you 👀"**, the name is revealed only on a match; (c) (b) + a hint ("someone from your district").
 **Decision:** (b).
@@ -101,15 +101,22 @@ Status is **Accepted** (you approved) or **Proposed** (waiting for your yes). On
 
 ## D-018: Recommended extra features are in scope (2026-12-11) · Accepted
 **Context:** you said "use the recommended feature too".
-**Decision:** these are part of the spec and the plan: Rizz-level ring label · 20 shots/day · blind-date blur until 10 messages each · hide my campus (off / my department / my university) · pause profile (ghost mode) · block and unmatch · auto-hide after 3 reports · admins can't read chats (reported message copied) · icebreakers in chat · birthday ping to matches · weekly nudge email · Cupid drop (daily best matches) · photo suggestion from the PDF (face crop) as the last item of C4.
+**Decision:** these are part of the spec and the plan: Rizz-level ring label · 20 shots/day · blind-date blur until 10 messages each · hide my campus (off / my department / my university) · pause profile (ghost mode) · block and unmatch · auto-hide after 3 reports · admins can't read chats (reported message copied) · icebreakers in chat · birthday ping to matches · weekly nudge email · Cupid drop (daily best matches) · photo suggestion from the PDF (face crop) as the last item of C3.
 
 ## D-019: Neon project and test database (2026-12-11) · Accepted
 **Decision:** dev data in database `neondb`, tests in `neondb_test` (created 2026-12-11, same Neon project). Both URLs use `sslmode=verify-full` with channel binding enabled in the pool. pgvector 0.8.7 is available on this Neon project (PostgreSQL 18.7).
 
-## D-020: Refresh tokens and secure cookies (2026-12-11) · Proposed
+## D-020: Refresh tokens and secure cookies (2026-12-11) · Accepted
 **Context:** you asked for refresh tokens and HTTPS cookies.
 **Decision:** short access JWT (15 min, cookie `oy_at`, `Path=/`) + opaque refresh token (7 days, cookie `oy_rt`, `Path=/api/auth`, only its SHA-256 stored), rotated on every refresh, reuse of a revoked token revokes the family. All cookies `HttpOnly; Secure; SameSite=Lax`, host-only; `__Host-` prefix in production. Production is HTTPS-only with HSTS. CSRF: SameSite=Lax + JSON-only + Origin check.
 **Why not localStorage:** any XSS could read and steal the token for days.
+**As built (C2):**
+- The refresh cookie is `__Secure-oy_rt` in production, not `__Host-`: `__Host-` requires `Path=/`, and this cookie's path is `/api/auth`.
+- **Two-tab race:** a token revoked by rotation less than 10 s ago, while its family still has a live token, answers **409** instead of killing the family; the losing tab simply retries with the cookie the winner already set. Older reuse, or reuse after logout, still revokes the family.
+- **Logout is immediate:** access JWTs can't be recalled, so a revoked family id goes on a Redis deny-list (`revoked-sid:{sid}`) for the access-token lifetime; `AuthGuard` refuses those tokens. Redis down → 503 (fail closed).
+- **OTP hash** = HMAC-SHA256 with the server secret, not plain SHA-256 (a 6-digit code's SHA-256 is reversed by trying all 1,000,000 codes).
+- **CSRF:** `Origin`, when present, must equal `WEB_ORIGIN`; a body must be JSON (415 otherwise). Requests without `Origin` (curl, the Next.js renew route) are not a browser acting for a victim, so they pass.
+- **Page loads:** a server-rendered page whose access cookie expired redirects to `GET /api/auth/renew?next=…` (a Next.js route handler under `/api/auth`, so the browser sends the refresh cookie); client fetches renew with `POST /api/auth/refresh` and retry once.
 **Revisit when:** the api moves to a different site than the web app (then SameSite=None + CSRF token).
 
 ## D-021: Rebrand to OnlyYou, for every university in Bangladesh (2026-12-11) · Accepted
@@ -127,3 +134,31 @@ Status is **Accepted** (you approved) or **Proposed** (waiting for your yes). On
 - `high`: nobody is hidden, but `locationFit` is the largest non-vector score term (0.20) and discover shows a "Near you" row first.
 **Privacy:** never the area to strangers; never coordinates. The address adds 5 points to the profile ring.
 **Revisit when:** users ask for "within X km" — then add an opt-in, rounded location.
+
+## D-023: OTP email in C2 is a direct call from the api (2026-12-11) · Accepted
+**Context:** the plan said both "C2: sent by the worker" and "C3: mail moves to the worker from C2's direct call".
+**Options:** (a) **the api calls Brevo with `fetch` right after the sign-up transaction commits; C3 moves it to a BullMQ `mail` queue**; (b) add BullMQ in C2 just for mail.
+**Decision:** (a), chosen by you. Auth stays small; a failed send is logged and the user presses "Resend". The sign-up response does not wait on a retry loop.
+**Revisit when:** C3 (the move is planned).
+
+## D-024: Profile, privacy and photo details (2026-12-11) · Proposed
+**Context:** the spec leaves a few profile/photo behaviours open. Built as below; say if you want any changed.
+**Decisions:**
+- **Not editable:** date of birth and university (they decide 18+ and who may join). Name, phone and everything else are.
+- **Photos:** only `kind: photo` can be signed in C2 (PDF arrives with OCR in C3). New photos take the lowest free position; deleting one moves the later ones up, so deleting the profile photo makes the next one the profile photo. Reorder sends every id in the new order.
+- **Blind date:** a `blind_date` profile's photos are blurred (`e_blur:2000`) for everyone except the owner, matches included, until C4 adds the 10-message unlock.
+- **Ghost mode:** strangers get 404 on the profile; people you already matched with, and people you shot at (D-025), can still open it. Discover/search filtering is C3.
+- **Not visible = 404:** unknown, unverified, suspended, deleted, report-hidden or blocked (either way) profiles all answer 404, so none can be told apart.
+- **Settings save on each change** (with a spinner on that row and a toast), not with one Save button. Profile sections each have their own Save.
+- **Images** are rendered with `next/image unoptimized`: the signed URL goes straight from Cloudinary to the browser, never through the Next.js image cache.
+- **Form choices** (8 divisions, 64 districts, enums) come from `GET /api/profiles/options`, so the web app has no second copy of the district list.
+**Revisit when:** C4 (blur unlock), or if you want any of these the other way.
+
+## D-025: You can see who shot their shot at you (2026-12-11) · Accepted
+**Context:** you decided that someone who receives a shot can open the sender's profile without shooting back first. This replaces D-012 (anonymous until mutual).
+**Decision:** the shot notification names the sender and links to their profile. `GET /users/:id` treats "they shot at me" as its own relation, `admirer`:
+- the profile opens, even if the sender has since turned on ghost mode;
+- fields shared with `matches` only (phone, email, area) stay hidden until the shot is mutual; blind-date photos stay blurred;
+- it works one way: shooting at someone gives the sender nothing extra.
+**Safety:** block still hides everything both ways, and the 20 shots/day limit stays.
+**Revisit when:** shots are used to harass (then add a "mute shots from strangers" setting).

@@ -9,8 +9,14 @@ export function SiteHeader() {
       <div className="mx-auto flex h-14 max-w-6xl items-center justify-between px-4">
         <Logo />
         <nav className="flex items-center gap-1">
-          <Link href="/status" className={buttonVariants({ variant: "ghost", size: "sm" })}>
+          <Link href="/status" className={buttonVariants({ variant: "ghost", size: "sm", className: "hidden sm:inline-flex" })}>
             System status
+          </Link>
+          <Link href="/login" className={buttonVariants({ variant: "ghost", size: "sm" })}>
+            Log in
+          </Link>
+          <Link href="/signup" className={buttonVariants({ size: "sm" })}>
+            Sign up
           </Link>
           <ThemeToggle />
         </nav>

@@ -7,6 +7,7 @@ import {
   Logger,
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
+import { TooManyRequestsException } from './rate-limit';
 
 // PostgreSQL or Redis can't be reached. Not a bug, so we answer 503 "try again".
 const UNAVAILABLE = new Set([
@@ -38,6 +39,9 @@ export class ErrorFilter implements ExceptionFilter {
     const res = host.switchToHttp().getResponse<Response>();
     const req = host.switchToHttp().getRequest<Request>();
     const { status, body } = this.toResponse(err, req);
+    if (err instanceof TooManyRequestsException) {
+      res.setHeader('Retry-After', String(err.retryAfterSeconds));
+    }
     res.status(status).json(body);
   }
 
@@ -57,7 +61,9 @@ export class ErrorFilter implements ExceptionFilter {
           },
         };
       }
-      return { status, body: { statusCode: status, message: message ?? err.message } };
+      // Extra fields (code, retryAfter, domain) let the web app react, e.g. show the request form.
+      const extra = typeof raw === 'object' ? raw : {};
+      return { status, body: { ...extra, statusCode: status, message: message ?? err.message } };
     }
 
     const code = codeOf(err);

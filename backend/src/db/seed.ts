@@ -174,7 +174,7 @@ async function main() {
     const completion = profileCompletion({
       ...values,
       emailVerified: true,
-      photoPositions: [], // photos arrive with signed uploads in C3
+      photoPositions: [], // photos arrive with signed uploads in C2
     }).total;
     await db.insert(profiles).values({ userId: u.id, ...values, completion });
     created++;

@@ -19,12 +19,12 @@ For every job processor, also write: (1) its side effect, (2) what makes a secon
 | Commit | Problem |
 |---|---|
 | C2 | Verifying an email you don't control; OTP brute force; refresh-token theft |
-| C3 | Uploading files without them touching your server; keeping them private; field-level privacy |
-| C4 | CPU-heavy work off the request path; scanned vs text PDFs; idempotent jobs |
-| C5 | OFFSET vs keyset pagination; mutual filters; two people liking each other at the same instant |
-| C6 | Turning text into vectors; why numbers don't belong in embeddings; ANN index vs exact search; caching an expensive result |
-| C7 | WebSockets across several servers; authenticating a socket; duplicate messages on retry |
-| C8 | Append-only audit; soft delete vs hard delete; cron jobs that are safe to run twice |
+| C2 | Uploading files without them touching your server; keeping them private; field-level privacy |
+| C3 | CPU-heavy work off the request path; scanned vs text PDFs; idempotent jobs |
+| C3 | OFFSET vs keyset pagination; mutual filters; two people liking each other at the same instant |
+| C3 | Turning text into vectors; why numbers don't belong in embeddings; ANN index vs exact search; caching an expensive result |
+| C4 | WebSockets across several servers; authenticating a socket; duplicate messages on retry |
+| C4 | Append-only audit; soft delete vs hard delete; cron jobs that are safe to run twice |
 
 ---
 
@@ -48,3 +48,68 @@ For every job processor, also write: (1) its side effect, (2) what makes a secon
 **Proof:** `src/common/email-domain.spec.ts`, `test/universities.e2e-spec.ts` (6 accepted, 6 refused).
 **Trade-offs:** the list must be maintained and verified; unknown universities go through a request form.
 **Remember:** an allow-list you can query beats a clever regex.
+
+## Problem: a 6-digit code is easy to guess (C2)
+**The problem:** a code has only 1,000,000 values. Unlimited guesses find it in minutes, and a leaked table of plain SHA-256 hashes is reversed in a second by hashing every code.
+**The solution:** each code allows 5 tries, and every try spends one **before** the comparison with one atomic `UPDATE … SET attempts = attempts + 1 WHERE attempts < 5 RETURNING`, so 20 parallel guesses still get 5 in total. A new code makes the old one useless (only the newest counts). The stored value is an HMAC with a server secret, so the table alone reveals nothing. A per-IP limit stops spraying guesses across many emails.
+**Proof:** `test/auth.e2e-spec.ts` → "email OTP" (5 wrong tries kill the code, even the right code afterwards; expired; only the hash stored; resend kills the old code).
+**Trade-offs:** a user who mistypes 5 times must ask for a new code (1 per minute, 5 per hour).
+**Remember:** count the attempt first, then compare — and never store a guessable secret with a plain hash.
+
+## Problem: a stolen refresh token (C2)
+**The problem:** a refresh token lives 7 days. If someone copies it (malware, a shared computer), they can stay logged in as you for a week.
+**The solution:** rotation — every refresh revokes the token and issues the next one in the same family. The thief and the real user now hold tokens from one family; whoever refreshes second presents a revoked token, and that **reuse** revokes the whole family and writes `auth.refresh_reuse` to the audit log. The token row is locked (`SELECT … FOR UPDATE`) so two refreshes can't both rotate. Two tabs refreshing at the same moment is not theft: within 10 s, while the family still has a live token, the loser gets 409 and retries with the cookie the winner set.
+**Proof:** "refresh rotates; a reused old token revokes the whole family", "two parallel refreshes … exactly one succeeds, the session survives".
+**Trade-offs:** a thief who replays within the 10 s window gets a 409 instead of tripping the alarm (but no tokens either).
+**Remember:** rotate on every use; a token that comes back from the dead means a copy exists.
+
+## Problem: logging out a token you can't recall (C2)
+**The problem:** an access JWT is valid until it expires; the server keeps no record of it. "Log out everywhere" or a password reset would leave other devices signed in for up to 15 minutes.
+**The solution:** every JWT carries `sid` (its refresh family). Ending a family also writes `revoked-sid:{sid}` to Redis with a TTL equal to the access-token lifetime; the auth guard checks it. After the TTL the token has expired anyway, so the list stays tiny.
+**Proof:** "logout ends this session only; logout-all ends every session at once", "reset … ends every session".
+**Trade-offs:** one Redis lookup per authenticated request; Redis down → 503 (fail closed).
+**Remember:** short-lived tokens + a short-lived deny-list = instant logout without a session table lookup.
+
+## Problem: another website acting with your cookies (CSRF) (C2)
+**The problem:** cookies go with every request to our site, even one started by a page on evil.com.
+**The solution:** three layers. `SameSite=Lax` keeps cookies off cross-site POSTs; the api refuses any state-changing request whose `Origin` isn't our web app; and bodies must be JSON, which an HTML form can't send (a cross-site `fetch` with JSON needs a CORS preflight we never approve).
+**Proof:** "CSRF" tests: foreign `Origin` → 403, form-encoded POST → 415, own `Origin` passes.
+**Trade-offs:** if the api ever moves to another site, this becomes `SameSite=None` + a CSRF token (D-020).
+**Remember:** don't rely on one CSRF defence; each layer covers another's gap.
+
+## Problem: rate limits that leak at the edges (C2)
+**The problem:** a fixed window ("5 per clock quarter-hour") lets 5 tries at 10:14:59 and 5 more at 10:15:00 — 10 in two seconds.
+**The solution:** a sliding-window log in Redis: one sorted-set entry per allowed hit, scored by time; old entries are trimmed, then the count is compared, all inside one Lua script so parallel requests can't both read "4". The 429 carries `Retry-After` from the oldest entry.
+**Proof:** "6th login in 15 min from one IP for one email → 429 with Retry-After".
+**Trade-offs:** one sorted-set member per hit (fine at these limits); Redis down → 503.
+**Remember:** a limit should hold for every window-sized period, not just clock-aligned ones.
+
+## Problem: uploads that never touch your server, and stay private (C2)
+**The problem:** sending photos through the api wastes its bandwidth and memory, and a public CDN link can be guessed, shared, or edited (remove `e_blur` and the blind-date photo is clear).
+**The solution:** three signatures. (1) The api signs the upload form (`public_id`, `type=authenticated`, `allowed_formats`, `timestamp`), so the browser can't rename the file, make it public or send a gif; Cloudinary refuses a changed field with 401. (2) Cloudinary signs its answer with our secret (`sha1(public_id&version + secret)`); the api checks it in constant time, then asks Cloudinary's Admin API what was really stored (size ≤ 5 MB, format, private) before it writes a `photos` row. (3) Every delivery URL is signed, and the signature covers the transformation, so a URL with the blur, size or crop changed is a 401.
+**Proof:** "a forged signature is rejected", "a 20 MB file is rejected and deleted", "5 photos … a 6th is refused at sign and at confirm", and the live test "signed URLs load; unsigned, tampered and un-blurred URLs get 401" (real Cloudinary, including a forged `type=upload` form → 401).
+**Trade-offs:** free-plan signed URLs never expire (D-004); deleting the file is what kills them. Images go to the browser with `next/image unoptimized`, so private photos never sit in the web server's image cache.
+**Remember:** sign the request, verify the response, then check the stored object; never trust the browser's description of a file.
+
+## Problem: one privacy filter, not one per endpoint (C2)
+**The problem:** every endpoint that shows a user can leak the phone number in its own way; one forgotten field is enough.
+**The solution:** a cached read model per user (`profile:{id}`, 10 min, dropped after each commit) holds everything, and one pure function `toPublicProfile(model, relation)` builds what a `self` / `match` / `stranger` may see: age not date of birth, phone/email/area only if their visibility allows, never settings. Hidden values are absent, not `null`. Privacy runs after the cache read, so the cached object is never sent as is. A blocked, hidden, suspended or paused (for strangers) profile is a 404, never a 403, so nobody can tell it from a missing one.
+**Proof:** unit tests on `toPublicProfile` (visibility matrix, no `dob`), and the integration tests "phone only_me … never", "phone matches: only the match sees it (the cache is dropped after the change)".
+**Trade-offs:** the relation (match? blocked?) is two small queries per view, never cached, because it changes per viewer.
+**Remember:** privacy is a function of (data, viewer), applied in exactly one place.
+
+## Problem: swapping two rows under a UNIQUE index (C2)
+**The problem:** photos have `UNIQUE (user_id, position)`. Reordering with UPDATEs (`A→1, B→0`) fails halfway: PostgreSQL checks a plain unique index row by row, so the first UPDATE collides with the row that hasn't moved yet. A `CHECK position BETWEEN 0 AND 4` also rules out the "park it at 99" trick.
+**The solution:** inside one transaction, lock the user's profile row (`FOR UPDATE`, so two reorders or uploads take turns), delete the user's photo rows and re-insert them with the new positions and the same ids. Deleting a photo uses the same path, so positions stay 0..n-1 and the next photo becomes the profile photo.
+**Proof:** "reorder and delete keep positions 0..n-1; deleting the profile photo promotes the next".
+**Trade-offs:** at most 5 rows per user, so delete + insert is cheap. A `DEFERRABLE` unique constraint would also work, but needs a migration for no gain here.
+**Remember:** a unique index is checked per row, not per statement, unless the constraint is deferrable.
+
+## Problem: "all fields optional" DTOs that silently send `undefined` (C2)
+**The problem:** with TypeScript's class fields (ES2022 target), every declared DTO property exists on the instance as `undefined`, even if the client didn't send it. Spreading the DTO over the stored row wiped fields, and "not sent" looked like "clear it".
+**The solution:** keep only the keys the client actually sent before merging; `null` (or an empty text box) means "clear", absent means "keep". Rules that need the stored row (district belongs to division, age range, a new division drops the old district) run on the merged result inside the transaction.
+**Proof:** "an empty text clears a field; a new division drops the old district", and the 422 cases (`district_not_in_division`, `age_range`, `session`).
+**Remember:** for PATCH, separate "absent" from "null" explicitly.
+
+## Note for C4: the audit log blocks hard deletes (C2 finding)
+`audit_logs.actor_id` is `ON DELETE SET NULL`, and SET NULL is an UPDATE, which the append-only trigger refuses. So `DELETE FROM users` fails for anyone with an audit row. That fits the plan (the 30-day job anonymises the profile and keeps audit and reports), but the C4 purge must anonymise, never delete the `users` row.

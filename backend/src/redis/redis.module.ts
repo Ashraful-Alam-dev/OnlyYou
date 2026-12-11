@@ -11,7 +11,7 @@ import Redis from 'ioredis';
 /**
  * One Redis connection per process for cache, rate limits, counters and presence.
  * Every key gets "<REDIS_PREFIX>:" in front, because this Redis is shared with FeePay (D-003).
- * BullMQ and the Socket.IO adapter open their own connections later (C4, C7).
+ * BullMQ and the Socket.IO adapter open their own connections later (C3, C4).
  */
 @Injectable()
 export class RedisService implements OnApplicationShutdown {
