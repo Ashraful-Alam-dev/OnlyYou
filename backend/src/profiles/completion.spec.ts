@@ -5,6 +5,8 @@ const empty: CompletionInput = {
   dob: '2003-05-01',
   gender: null,
   department: null,
+  division: null,
+  district: null,
   session: null,
   phone: null,
   emailVerified: false,
@@ -22,16 +24,18 @@ const full: CompletionInput = {
   ...empty,
   gender: 'man',
   department: 'CSE',
+  division: 'dhaka',
+  district: 'Gazipur',
   session: '2021-22',
   phone: '01712345678',
   emailVerified: true,
   profession: 'Student',
   hobbies: ['football', 'tong cha', 'coding'],
-  bio: 'Golchattar regular, terrible at singing.',
+  bio: 'Canteen regular, terrible at singing.',
   lifeThoughts: 'Life is a group project.',
   objective: 'long_term',
   interestedIn: ['woman'],
-  partnerPreferences: 'Kind, funny, likes long walks to Shahid Minar.',
+  partnerPreferences: 'Kind, funny, likes long walks around campus.',
   photoPositions: [0, 1, 2],
 };
 
@@ -59,9 +63,13 @@ describe('profileCompletion', () => {
     expect(c.total).toBe(85);
   });
 
+  it('the address needs both division and district', () => {
+    expect(profileCompletion({ ...full, district: null }).total).toBe(95);
+  });
+
   it('short texts do not count', () => {
     const c = profileCompletion({ ...full, bio: 'hi', partnerPreferences: 'nice' });
-    expect(c.total).toBe(82);
+    expect(c.total).toBe(84);
   });
 
   it('rizz labels by band', () => {

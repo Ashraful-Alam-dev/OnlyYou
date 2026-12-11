@@ -38,10 +38,13 @@ Status is **Accepted** (you approved) or **Proposed** (waiting for your yes). On
 **Decision:** (a). (b) sends an email on every login and would burn the free Brevo quota (300 emails/day). argon2id for hashes.
 **Email transport:** the Brevo transactional API (`BREVO_API_KEY`, verified sender `BREVO_SENDER_EMAIL`), called with plain `fetch` from the worker. No SMTP, no SDK.
 
-## D-006: SUST email domain rule (2026-12-11) · Accepted
-**Context:** you said `@sust.edu`. Students usually have `…@student.sust.edu`; teachers/staff have `…@sust.edu`.
-**Options:** (a) exactly `@sust.edu`; (b) `@sust.edu` **and** `@student.sust.edu`; (c) any subdomain of `sust.edu`.
-**Decision:** (b), an allow-list in env (`ALLOWED_EMAIL_DOMAINS=sust.edu,student.sust.edu`), compared on the part after the last `@`, lower-cased.
+## D-006: University email rule: a universities table (2026-12-11) · Accepted
+**Context:** OnlyYou is for students of every university in Bangladesh (D-021). Each university has its own email domain(s); students often get a subdomain (`student.x.edu`, `g.x.ac.bd`).
+**Options:** (a) **a `universities` table** (slug, name, domains[], division, district), an email is accepted when its domain or a parent of it is listed; (b) a generic pattern: any `*.edu`, `*.edu.bd`, `*.ac.bd` address; (c) an allow-list in env.
+**Decision:** (a), chosen by you on 2026-12-11 (a side chat had briefly switched the code to (b); reverted). Only real universities get in (no schools, colleges or random `.edu` sites), every profile gets a proper university name and home city, and "same university" / "hide my university" / admin charts by university work. Migration 0003 seeds 39 universities across all 8 divisions; an unknown domain gets a "Request my university" form (`university_requests`), and admins add it.
+**Matching:** `domainCandidates(email)` lists the domain and its parents; `universities.domains && candidates` (GIN index); the longest match wins. A bare public suffix (`ac.bd`) is never listed, so it never matches.
+**Complexity cost:** someone must keep the list current; the seeded domains must be **verified before launch**.
+**Revisit when:** request volume shows many missing universities.
 
 ## D-007: Discover order and cursor (2026-12-11) · Accepted
 **Options:** (a) newest first, keyset on `(created_at, id)`; (b) last active first (unstable: the sort key changes while you scroll → duplicates); (c) daily shuffle `md5(id || today)` (fun and fair, but no index; fine below ~10k users).
@@ -69,7 +72,7 @@ Status is **Accepted** (you approved) or **Proposed** (waiting for your yes). On
 
 ## D-012: Shots are anonymous until mutual (2026-12-11) · Accepted
 **Context:** you said a double click "will send an interested notification to that user". Showing who shot can feel pushy and invites harassment on a small campus.
-**Options:** (a) notification names the sender; (b) **"Someone from SUST shot their shot at you 👀"**, the name is revealed only on a match; (c) (b) + a hint ("someone from CSE").
+**Options:** (a) notification names the sender; (b) **"Someone shot their shot at you 👀"**, the name is revealed only on a match; (c) (b) + a hint ("someone from your district").
 **Decision:** (b).
 
 ## D-013: Chat only after a match (2026-12-11) · Accepted
@@ -98,7 +101,7 @@ Status is **Accepted** (you approved) or **Proposed** (waiting for your yes). On
 
 ## D-018: Recommended extra features are in scope (2026-12-11) · Accepted
 **Context:** you said "use the recommended feature too".
-**Decision:** these are part of the spec and the plan: Rizz-level ring label · 20 shots/day · blind-date blur until 10 messages each · hide my department · pause profile (ghost mode) · block and unmatch · auto-hide after 3 reports · admins can't read chats (reported message copied) · icebreakers in chat · birthday ping to matches · weekly nudge email · Cupid drop (daily best matches) · photo suggestion from the PDF (face crop) as the last item of C4.
+**Decision:** these are part of the spec and the plan: Rizz-level ring label · 20 shots/day · blind-date blur until 10 messages each · hide my campus (off / my department / my university) · pause profile (ghost mode) · block and unmatch · auto-hide after 3 reports · admins can't read chats (reported message copied) · icebreakers in chat · birthday ping to matches · weekly nudge email · Cupid drop (daily best matches) · photo suggestion from the PDF (face crop) as the last item of C4.
 
 ## D-019: Neon project and test database (2026-12-11) · Accepted
 **Decision:** dev data in database `neondb`, tests in `neondb_test` (created 2026-12-11, same Neon project). Both URLs use `sslmode=verify-full` with channel binding enabled in the pool. pgvector 0.8.7 is available on this Neon project (PostgreSQL 18.7).
@@ -108,3 +111,19 @@ Status is **Accepted** (you approved) or **Proposed** (waiting for your yes). On
 **Decision:** short access JWT (15 min, cookie `oy_at`, `Path=/`) + opaque refresh token (7 days, cookie `oy_rt`, `Path=/api/auth`, only its SHA-256 stored), rotated on every refresh, reuse of a revoked token revokes the family. All cookies `HttpOnly; Secure; SameSite=Lax`, host-only; `__Host-` prefix in production. Production is HTTPS-only with HSTS. CSRF: SameSite=Lax + JSON-only + Origin check.
 **Why not localStorage:** any XSS could read and steal the token for days.
 **Revisit when:** the api moves to a different site than the web app (then SameSite=None + CSRF token).
+
+## D-021: Rebrand to OnlyYou, for every university in Bangladesh (2026-12-11) · Accepted
+**Context:** you asked to remove SUST everywhere and open the app to all universities of Bangladesh.
+**Decision:** the app is **OnlyYou**. Code, env, Redis prefix (`oy:`, tests `oy-test:`), Cloudinary folder (`onlyyou`), package names and UI copy no longer mention SUST; campus jokes are generic (canteen, adda, tong cha). SUST remains only as **one row** of the universities table, like the other 38, so its students can still join.
+**Not renamed:** the project folder is still `OnlySUST/` (renaming it would move the git repo and this working session; do it when no session is open). The Brevo sender is your own verified address, which happens to be a student.sust.edu address; change it in Brevo → Senders if you want a neutral sender.
+**Complexity cost:** a public launch is bigger (numbers in system_design.md §10).
+
+## D-022: Address as a priority preference (2026-12-11) · Accepted
+**Context:** you asked to add the address as a priority preference.
+**Options:** (a) **division + district (structured) + free-text area**, with a location preference and a priority; (b) GPS coordinates and distance in km; (c) free-text address only.
+**Decision:** (a). Division (8) and district (64, list in `src/common/bangladesh.ts`) are shown to others; the area (e.g. "Mirpur 10") has its own visibility, `only_me` by default. GPS (b) is too sensitive for a dating app and needs consent; free text (c) can't be filtered.
+**Preference:** `location_scope` = `anywhere` · `same_division` (default) · `same_district` · `same_university`; `location_priority` = `high` (default) or `must`.
+- `must`: a hard SQL filter in discover and best match, **both ways** (I only see people in my scope, and only people whose `must` scope includes me see me).
+- `high`: nobody is hidden, but `locationFit` is the largest non-vector score term (0.20) and discover shows a "Near you" row first.
+**Privacy:** never the area to strangers; never coordinates. The address adds 5 points to the profile ring.
+**Revisit when:** users ask for "within X km" — then add an opt-in, rounded location.

@@ -9,7 +9,7 @@ const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"]
 
 export const metadata: Metadata = {
   title: { default: "OnlyYou · shoot your shot", template: "%s · OnlyYou" },
-  description: "The dating app only for SUST students. Verified @sust.edu only.",
+  description: "The dating app for university students across Bangladesh. Verified university emails only.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

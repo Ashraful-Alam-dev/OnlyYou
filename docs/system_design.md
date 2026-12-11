@@ -3,7 +3,7 @@
 Short enough to read in 15 minutes. Status: **design** (nothing built yet). When code exists, every claim here points at the code or test that proves it.
 
 ## 1. The app in one paragraph
-A dating app only for SUST. Students sign up with a verified `@sust.edu` email, fill in a profile (a ring shows how complete it is, a PDF can pre-fill it through OCR), upload 1 + 4 private photos, browse people by objective (long term · casual · blind date), shoot a shot with a double click, and chat in real time when the shot is mutual. A semantic "best match" search compares what each person wants with who the other person is. Reports, suspensions, soft deletes and an audit log keep it safe. Only Node.js runs locally; PostgreSQL (Neon + pgvector), Redis (Redis Cloud) and files (Cloudinary, private) are hosted.
+A dating app for university students across Bangladesh. Students sign up with a verified university email (its domain must belong to a university in the `universities` table), add their address (division and district; location is a priority preference), fill in a profile (a ring shows how complete it is, a PDF can pre-fill it through OCR), upload 1 + 4 private photos, browse people by objective (long term · casual · blind date), shoot a shot with a double click, and chat in real time when the shot is mutual. A semantic "best match" search compares what each person wants with who the other person is. Reports, suspensions, soft deletes and an audit log keep it safe. Only Node.js runs locally; PostgreSQL (Neon + pgvector), Redis (Redis Cloud) and files (Cloudinary, private) are hosted.
 
 ## 2. Architecture
 
@@ -87,8 +87,9 @@ sequenceDiagram
   participant WK as worker
   U->>A: POST /auth/signup {name, email, dob, phone?, password}
   A->>R: rate limit (ip, email)
-  A->>A: email domain rule, age ≥ 18, phone format
-  A->>P: INSERT users (unverified) + profiles, INSERT email_otps (hash)
+  A->>P: university for the email domain? (universities.domains && candidates, GIN index)
+  A->>A: age ≥ 18, phone format (no university → 422 + "request my university")
+  A->>P: INSERT users (unverified) + profiles (university_slug), INSERT email_otps (hash)
   A->>R: add job send-otp
   A-->>U: 201 → /verify
   WK->>U: email with 6-digit code
@@ -97,6 +98,8 @@ sequenceDiagram
   A-->>U: cookies set → /onboarding (profile ring)
 ```
 Unverified accounts older than 48 h are purged by the scheduler, so a typo'd email can be used again.
+
+**University lookup (D-006):** `domainCandidates("a@cse.student.x.ac.bd")` = `[cse.student.x.ac.bd, student.x.ac.bd, x.ac.bd, ac.bd]`; the query finds universities whose `domains` overlap that list and keeps the longest match. A bare suffix like `ac.bd` is never listed, so it never matches. Code: `src/universities/university-lookup.ts`, proof: `test/universities.e2e-spec.ts`.
 
 ### 4.2 Signed private upload (photo or PDF)
 ```mermaid
@@ -158,6 +161,14 @@ WHERE p.objective   = $objective
   AND p.dob BETWEEN $dobFrom AND $dobTo            -- my age range, sargable on dob
   AND $myAge BETWEEN p.age_min AND p.age_max       -- their age range
   AND p.completion >= 60 AND p.paused_at IS NULL AND p.hidden_at IS NULL
+  -- location (D-022): applied as a filter only when the priority is 'must', both ways
+  AND ($me.location_priority <> 'must' OR inScope($me.location_scope, $me, p))
+  AND (p.location_priority   <> 'must' OR inScope(p.location_scope, p, $me))
+  -- hide my campus (both ways)
+  AND NOT ($me.hide_campus = 'my_university' AND p.university_slug = $me.university_slug)
+  AND NOT ($me.hide_campus = 'my_department' AND p.university_slug = $me.university_slug AND p.department = $me.department)
+  AND NOT (p.hide_campus = 'my_university' AND p.university_slug = $me.university_slug)
+  AND NOT (p.hide_campus = 'my_department' AND p.university_slug = $me.university_slug AND p.department = $me.department)
   AND u.status = 'active' AND u.deleted_at IS NULL AND u.email_verified_at IS NOT NULL
   AND p.user_id <> $me
   AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id=$me AND b.blocked_id=p.user_id) OR (b.blocker_id=p.user_id AND b.blocked_id=$me))
@@ -165,6 +176,8 @@ WHERE p.objective   = $objective
 ORDER BY p.created_at DESC, p.user_id DESC
 LIMIT 21;   -- 21st row only tells us there is a next page
 ```
+- `inScope(scope, a, b)` is plain SQL: `anywhere` → true, `same_division` → `a.division = b.division`, `same_district` → `a.district = b.district`, `same_university` → `a.university_slug = b.university_slug`.
+- **Near you row:** with `high` priority, the first screen runs the same query with the scope as an extra filter ("Near you"), then the normal list below it; index `profiles (division, district)`.
 - **Why keyset, not OFFSET:** new sign-ups while scrolling would shift OFFSET pages (duplicates / gaps) and OFFSET gets slower with depth.
 - **Cursor:** `base64url({"c": created_at, "i": user_id})`, opaque to the client.
 - **Index:** `profiles (objective, gender, created_at DESC, user_id DESC) WHERE completion >= 60 AND hidden_at IS NULL AND paused_at IS NULL`.
@@ -197,10 +210,10 @@ Race: X→Y and Y→X at the same moment. Without a lock, both transactions may 
 
 ### 4.6 Find your best match
 **Texts (one per user, rebuilt on profile change):**
-- *self*: `"I study {department}. I work as / want to be {profession}. Hobbies: {hobbies}. {bio}. Thoughts on life: {life_thoughts}. Looking for {objective}."`
+- *self*: `"I study {department} at {university}. I work as / want to be {profession}. Hobbies: {hobbies}. {bio}. Thoughts on life: {life_thoughts}. Looking for {objective}."`
 - *seeking*: `"I want a partner who {partner_preferences}. Looking for {objective}. Hobbies I'd love to share: {hobbies}."`
 
-Age, gender and objective are **not** trusted to the vectors (embedding models are bad at numbers); they are SQL filters and score terms.
+Age, gender, objective and **location** are **not** trusted to the vectors (embedding models are bad at numbers and places); they are SQL filters and score terms.
 
 **Query:**
 1. Hard filters = the same `WHERE` as discover (minus objective tab, plus "objective compatible": `long_term↔long_term`, `casual↔casual`, `blind_date↔any`).
@@ -208,14 +221,16 @@ Age, gender and objective are **not** trusted to the vectors (embedding models a
 3. Rerank in TypeScript:
 
 ```
-score = 0.40 · sim(mySeek,  theirSelf)    // they are what I want
-      + 0.30 · sim(theirSeek, mySelf)     // I am what they want
+score = 0.30 · sim(mySeek,  theirSelf)    // they are what I want
+      + 0.20 · sim(theirSeek, mySelf)     // I am what they want
+      + 0.20 · locationFit                // D-022: same district 1, same division 0.6, elsewhere 0.15
       + 0.10 · objectiveMatch             // 1 same, 0.5 blind_date with other, 0
       + 0.10 · jaccard(myHobbies, theirHobbies)
       + 0.10 · ageFit                     // 1 in the middle of both ranges, falls to 0 at the edges
 compat% = round(100 · clamp((score − 0.2) / 0.6, 0, 1))   // friendlier numbers
 ```
-4. Reasons: shared hobbies, same objective, same department, highest-overlap words. Funny verdicts by band ("90+: Bhai, eta destiny", "<40: Maybe just study partners").
+Location is the largest single non-vector term (0.20), which is what "priority preference" means for `high`; `must` turns it into a hard filter in step 1. `locationFit` lives in `src/common/bangladesh.ts` (tested).
+4. Reasons: same district / division / university, shared hobbies, same objective, same department, highest-overlap words. Funny verdicts by band ("90+: Bhai, eta destiny", "<40: Maybe just study partners").
 
 **Cost:** ~3k users × 2 × 384 floats ≈ 9 MB; exact search would already be fast. HNSW is used for the lesson and the growth path.
 
@@ -268,7 +283,9 @@ erDiagram
 | Table | Key columns | Notes |
 |---|---|---|
 | `users` | id uuid, email citext UNIQUE, password_hash, role (`user`/`admin`), status (`active`/`suspended`), suspended_until, suspend_reason, email_verified_at, deleted_at, created_at, last_seen_at | soft delete = `deleted_at` |
-| `profiles` | user_id PK, name, dob, gender, phone, phone_visibility, email_visibility, department, session, profession, bio, hobbies text[], life_thoughts, objective, interested_in gender[], age_min, age_max, partner_preferences, completion smallint, paused_at, hidden_at, created_at, updated_at | CHECK age_min ≥ 18, age_min ≤ age_max, dob ≤ today − 18 y |
+| `universities` | slug PK, name UNIQUE, short_name, domains text[] (GIN), type (`public`/`private`), division, district, active | reference data, 39 rows from migration 0003 |
+| `university_requests` | id, email, domain, university_name, status | "my university isn't listed"; one open request per domain |
+| `profiles` | user_id PK, name, dob, gender, phone, phone_visibility, email_visibility, university_slug FK, department, session, division, district, area, area_visibility, location_scope, location_priority, hide_campus, profession, bio, hobbies text[], life_thoughts, objective, interested_in gender[], age_min, age_max, partner_preferences, completion smallint, paused_at, hidden_at, created_at, updated_at | CHECK age_min ≥ 18, age_min ≤ age_max, dob ≤ today − 18 y |
 | `uploads` | id, user_id, kind (`photo`/`pdf`), public_id UNIQUE, status (`pending`/`ready`/`deleted`), bytes, format, created_at | orphan cleanup |
 | `photos` | id, user_id, upload_id, position 0..4 | UNIQUE (user_id, position); position 0 = profile photo |
 | `pdf_imports` | id, user_id, upload_id, status, method (`text`/`ocr`), suggestions jsonb, error, attempts, created_at | |
@@ -284,9 +301,9 @@ erDiagram
 | `email_otps` | id, email, purpose (`verify`/`reset`), code_hash, attempts, expires_at, consumed_at | |
 | `refresh_tokens` | id, user_id, family_id, token_hash, expires_at, revoked_at | |
 | `job_runs` | id, job, run_key UNIQUE, status, started_at, finished_at, error | scheduler idempotency |
-| `daily_stats` | day PK, users, verified, by_gender jsonb, by_department jsonb, matches, messages, reports | hourly snapshot |
+| `daily_stats` | day PK, users, verified, by_gender jsonb, by_department jsonb, by_objective jsonb, matches, messages, reports | hourly snapshot |
 
-Enums: `gender` (`man`, `woman`, `nonbinary`, `prefer_not`), `objective` (`long_term`, `casual`, `blind_date`), `visibility` (`only_me`, `matches`, `everyone`), `report_reason`.
+Enums: `division` (8), `location_scope` (`anywhere`, `same_division`, `same_district`, `same_university`), `location_priority` (`must`, `high`), `hide_campus` (`off`, `my_department`, `my_university`), `university_type`, `gender` (`man`, `woman`, `nonbinary`, `prefer_not`), `objective` (`long_term`, `casual`, `blind_date`), `visibility` (`only_me`, `matches`, `everyone`), `report_reason`.
 
 ## 6. Caching (Redis)
 | Key | What | TTL | Invalidated by |
@@ -344,10 +361,10 @@ Rules: cache only after the DB commit; delete (not update) on change; never cach
 | Socket drops | client reconnects, refetches history after the last message id it has |
 
 ## 10. Numbers (estimate)
-SUST has ~12k students. Assume 3,000 users, 300 online at peak, 20k shots/day, 50k messages/day, 1,500 photos (~1 GB on Cloudinary free 25 credits), 3k × 2 vectors. One api instance + one worker is enough; the design (Redis adapter, Redis cache, `job_runs`) already allows two of each.
+Bangladesh has well over a million university students. For a first launch assume 20,000 users across ~40 universities, 2,000 online at peak, 150k shots/day, 400k messages/day, 10k photos (more than Cloudinary's free plan: budget for it), 20k × 2 vectors (~60 MB, HNSW now matters). One api instance + one worker is enough; the design (Redis adapter, Redis cache, `job_runs`) already allows two of each.
 
 ## 11. 5-minute walkthrough
-1. Sign up with `@sust.edu`, OTP, the ring (privacy defaults).
+1. Sign up with a university email (domain → university lookup), OTP, address, the ring (privacy defaults).
 2. Upload a scanned CV → OCR suggestions → accept.
 3. Signed private upload: show a photo URL, change the transformation → 401.
 4. Discover: tabs, cursor, double click → anonymous shot; mutual → match (advisory lock story).

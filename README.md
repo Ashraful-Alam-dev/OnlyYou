@@ -1,6 +1,6 @@
 # OnlyYou 💘
 
-A funny, safe dating app **only for SUST** students. Sign up with your `@sust.edu` email, fill your profile ring, shoot your shot with a double click, and chat when it's mutual.
+A funny, safe dating app for **university students across Bangladesh**. Sign up with your university email, add where you live (people near you come first), fill your profile ring, shoot your shot with a double click, and chat when it's mutual.
 
 > This file describes the project **as of the latest commit**.
 
@@ -10,19 +10,20 @@ A funny, safe dating app **only for SUST** students. Sign up with your `@sust.ed
 ## What works
 - **API** (`backend`, port 4100): validates every env var at start-up (a bad value exits with code 1); `GET /api/health` checks PostgreSQL, pgvector, Redis and Cloudinary.
 - **Worker** (`backend`, no HTTP): boots with the scheduler (Asia/Dhaka); real jobs arrive in C4.
-- **Database**: 18 tables on Neon with pgvector + citext; the database itself rejects under-18 profiles, bad phone numbers, duplicate emails in any case, a match stored twice, and any change to the audit log.
-- **Seed**: 1 admin (`admin@sust.edu`) + 40 SUST students; passwords are the `SEED_*` values in `backend/.env`.
+- **Database**: 20 tables on Neon with pgvector + citext, including 39 universities (all 8 divisions) whose email domains decide who can join; the database itself rejects under-18 profiles, bad phone numbers, a district without a division, an unknown university, duplicate emails in any case, a match stored twice, and any change to the audit log.
+- **Seed**: 1 admin (`admin@onlyyou.app`) + 40 students from 12 universities, with addresses and location preferences; passwords are the `SEED_*` values in `backend/.env`.
 - **Web** (`frontend`, port 3100): shadcn/ui (Base UI) + shadcn-table + motion; landing page with an animated profile ring, `/status` page with a shadcn-table, skeleton loading, error retry and toasts; dark mode.
-- **Tests**: 9 unit + 8 integration tests against `neondb_test` and Redis (`oy-test:` prefix).
+- **Tests**: 18 unit + 22 integration tests against `neondb_test` and Redis (`oy-test:` prefix).
 
 ## Planned features
-- Sign up: name, SUST email (OTP verified), date of birth (18+), phone (optional).
+- Sign up: name, university email (domain → university, OTP verified), date of birth (18+), phone (optional).
+- **Address as a priority preference**: division + district (+ private area); partner location `anywhere` / same division / same district / same university, as a `must` filter or a `high`-priority ranking factor.
 - Profile ring that guides you to 100%; PDF upload with OCR autofill; 1 + 4 private photos.
 - Discover by objective (long term · casual · blind date) with cursor pagination; click = profile, double click = shot.
 - Mutual shots → match → real-time chat (WebSocket).
 - **Find your best match**: semantic search (pgvector) with a radar loading screen.
 - Report, block, unmatch.
-- Admin: demography, pairs, reports, suspend, soft delete, audit log.
+- Admin: demography (by university and district too), university requests, pairs, reports, suspend, soft delete, audit log.
 
 ## Stack
 Next.js · NestJS (api + worker) · PostgreSQL on Neon + pgvector + Drizzle · Redis Cloud (cache, rate limits, BullMQ, Socket.IO adapter) · Cloudinary (private, signed uploads) · tesseract.js · transformers.js · Socket.IO · Jest.

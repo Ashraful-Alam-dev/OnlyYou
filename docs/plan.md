@@ -27,17 +27,17 @@ Status values: `not started` · `in progress` · `ready for commit` · `committe
 **Goals**
 - `backend/`: NestJS with two entry points (`main.ts` = api, `worker.ts` = worker). *(done)*
 - Config validates every env var at start-up; a bad or missing value stops the process with exit code 1. *(done)*
-- Drizzle schema for all 18 tables ([system_design.md §5](system_design.md#5-database)); migrations `0000_extensions` (citext, vector), `0001_init`, `0002_audit_append_only` (trigger). *(done, applied to both databases)*
+- Drizzle schema for all 20 tables (incl. `universities`, `university_requests`; address and location preference on `profiles`) ([system_design.md §5](system_design.md#5-database)); migrations `0000_extensions` (citext, vector), `0001_init`, `0002_audit_append_only` (trigger), `0003_universities` (39 universities, all 8 divisions). *(done, applied to both databases)*
 - `RedisService` with the `oy:` key prefix and cache-aside helpers. *(done)*
 - `GET /api/health` → PostgreSQL, pgvector, Redis, Cloudinary. *(done)*
 - `profileCompletion()` + Rizz label (used by seed now, ring in C3). *(done)*
-- Seed: 1 admin + 40 SUST students, safe to run twice, `--fresh` empties dev data. *(done)*
+- Seed: 1 admin (`admin@onlyyou.app`) + 40 students from 12 universities with addresses and location preferences, safe to run twice, `--fresh` empties dev data. *(done)*
 - `frontend/`: Next.js 16.5 (cacheComponents), shadcn/ui (Base UI), **shadcn-table**, `motion`, `sonner`, `next-themes`, rose theme, `/api/*` proxy to the api. *(done)*
 - Pages: landing (floating hearts, animated profile ring demo, staggered feature cards), `/status` (shadcn-table, Suspense skeleton, `loading.tsx`, `error.tsx` with Retry, "Check again" pending button + toast), funny 404. *(done)*
 
 **Verification**
-- [x] Unit tests: 9 pass (env validation, completion).
-- [x] Integration tests: 8 pass on `neondb_test` (health, citext email, 18+ check, phone check, match pair order, append-only audit, pgvector).
+- [x] Unit tests: 18 pass (env validation, completion incl. address, email domain candidates, 64 districts, location fit).
+- [x] Integration tests: 22 pass on `neondb_test` (health, citext email, 18+ check, phone check, district needs division, university FK, match pair order, append-only audit, pgvector, email → university for 6 real domains, 6 refused look-alikes).
 - [x] API on 4100 answers `/api/health` all `up`; worker boots; bad env var → exit 1.
 - [x] Seed run twice → 40 users created, then 0.
 - [x] Frontend type-checks.
@@ -48,7 +48,7 @@ Status values: `not started` · `in progress` · `ready for commit` · `committe
 
 ## C2. Auth: sign up, email OTP, sessions with refresh tokens, secure cookies, rate limits (`not started`)
 **Goals**
-- `POST /auth/signup` {name, email, dob, phone?, password}: email domain in `ALLOWED_EMAIL_DOMAINS` (D-006), age ≥ 18, phone `01[3-9]XXXXXXXX`, password ≥ 8. Creates `users` + `profiles`, unverified.
+- `POST /auth/signup` {name, email, dob, phone?, password}: university found from the email domain with `findUniversityByEmail()` (D-006; unknown → 422 + `POST /universities/requests`), age ≥ 18, phone `01[3-9]XXXXXXXX`, password ≥ 8. Creates `users` + `profiles`, unverified.
 - **Email OTP**: 6 digits, 10 min, stored as a hash, 5 attempts, sent by the worker through the Brevo API. `POST /auth/verify-email`, `POST /auth/resend-otp` (1/min, 5/hour).
 - **Sessions (D-020)**:
   - **Access token**: JWT, 15 min, claims `sub`, `role`, `sid` (family id). Cookie `oy_at`.
@@ -68,7 +68,7 @@ Status values: `not started` · `in progress` · `ready for commit` · `committe
 **UI**: `/signup`, `/verify` (6 boxes, auto-advance, resend countdown), `/login`, `/forgot`, `/reset`. Every form: field errors inline, submit button with spinner, toast on result, shake animation on wrong OTP.
 
 **Verification**
-- [ ] `x@gmail.com`, `x@sust.edu.fake.com` rejected; `@student.sust.edu` and `@sust.edu` accepted; age 17 rejected.
+- [ ] `x@gmail.com`, `x@ac.bd`, `x@du.ac.bd.evil.com` rejected; `x@du.ac.bd` and `x@g.bracu.ac.bd` accepted with the right university; age 17 rejected.
 - [ ] Wrong OTP 5× → code dead; expired OTP rejected; only the hash is in the DB.
 - [ ] Cookie flags checked in tests: `HttpOnly`, `Secure`, `SameSite=Lax`, refresh cookie `Path=/api/auth`.
 - [ ] Refresh rotates; old token reused → 401 and every token of that family revoked.
@@ -83,7 +83,8 @@ Status values: `not started` · `in progress` · `ready for commit` · `committe
 **Goals**
 - `GET/PATCH /me/profile`; `GET /users/:id` returns a **public view** through one function `toPublicProfile(profile, viewer, relation)` (age not dob; phone/email by visibility).
 - Completion stored on every profile change; ring data returned per group.
-- Settings: phone/email visibility, **pause profile** (ghost mode), **hide my department**.
+- **Address** (D-022): division → district picker (64 districts), optional area with its own visibility; **location preference** (scope + priority) in "What I want".
+- Settings: phone/email/area visibility, **pause profile** (ghost mode), **hide my campus** (off / my department / my university).
 - Upload flow: `POST /uploads/sign` → browser uploads straight to Cloudinary (`type: authenticated`, folder `onlyyou/`) → `POST /uploads/confirm` (verify Cloudinary signature, size ≤ 5 MB, jpg/png/webp) → photo `ready`. 1 profile + 4 extra, reorder, delete.
 - Signed delivery URLs (thumb / full / **blurred** for blind-date) cached in Redis 50 min.
 - Profile cache `profile:{id}` 10 min, deleted after update commits.
@@ -116,7 +117,8 @@ Status values: `not started` · `in progress` · `ready for commit` · `committe
 
 ## C5. Discover: lists, cursor pagination, shots, matches, notifications, block (`not started`)
 **Goals**
-- `GET /discover?objective=&cursor=&limit=20`: mutual gender + age, active, verified, not paused/hidden, not blocked either way, **hide-my-department** respected, ≥ 60% + profile photo. Keyset on `(created_at, user_id)`.
+- `GET /discover?objective=&cursor=&limit=20`: mutual gender + age, active, verified, not paused/hidden, not blocked either way, **hide-my-campus** respected both ways, **location `must` filter both ways** (D-022), ≥ 60% + profile photo. Keyset on `(created_at, user_id)`.
+- "Near you" row first for `high` priority + a Near me chip (district / division / university).
 - EXPLAIN before/after in `learning.md`.
 - `POST /interests/:userId`: 20/day (Redis counter, Dhaka midnight), idempotent, advisory lock on the pair, mutual → match.
 - Anonymous shot notification until mutual (D-012); `GET /notifications` (cursor), unread counter.
@@ -136,14 +138,15 @@ Status values: `not started` · `in progress` · `ready for commit` · `committe
 **Goals**
 - `profileToText()` self/seeking texts; numbers go to SQL, not vectors.
 - `embeddings` job (debounced 30 s), `Xenova/all-MiniLM-L6-v2`, `source_hash` skips unchanged text.
-- `POST /match/best`: hard filters → top 200 by `seek_vec <=> self_vec` (HNSW) → rerank → top 10 with % and reason chips.
+- `POST /match/best`: hard filters → top 200 by `seek_vec <=> self_vec` (HNSW) → rerank (location fit 0.20, D-022) → top 10 with % and reason chips.
 - Cache `bestmatch:{id}` 30 min; 5 fresh searches/hour.
 
 **UI**: radar animation over a campus map + rotating funny lines (min 2.5 s), result cards flip in with compatibility % counting up.
 
 **Verification**
 - [ ] Seeded football pair rank each other top 3.
-- [ ] Hard filters hold with identical vectors.
+- [ ] Hard filters hold with identical vectors (incl. location `must`).
+- [ ] With equal vectors, a same-district candidate ranks above a same-division one, which ranks above another division.
 - [ ] Bio edit re-embeds once; no edit, no embed.
 - [ ] Second search within 30 min served from cache.
 
@@ -171,7 +174,7 @@ Status values: `not started` · `in progress` · `ready for commit` · `committe
 ## C8. Safety and admin: reports, suspend, soft delete, audit, scheduler, dashboard (`not started`)
 **Goals**
 - `POST /reports` (message reports keep a copy); 3 distinct reporters in 24 h → auto-hide + admin notified.
-- Admin API + `/admin`: demography, pairs and messages per day, report queue, user search, suspend/lift, soft delete/restore, audit log.
+- Admin API + `/admin`: demography (by university, division, district too), university requests (approve → adds the university), pairs and messages per day, report queue, user search, suspend/lift, soft delete/restore, audit log.
 - `AuditService.log()` in the same transaction as each action.
 - Suspension/soft delete: all refresh-token families revoked, sockets disconnected, hidden everywhere.
 - Scheduler: reconcile, lift suspensions, orphan uploads, stats snapshot, purge, 30-day hard delete, **Cupid drop**, **birthday ping**, **weekly nudge email**; `job_runs` makes each safe to run twice.
@@ -195,3 +198,4 @@ Status values: `not started` · `in progress` · `ready for commit` · `committe
 | 2026-12-11 | Ports moved to 3100/4100 (FeePay uses 3000/4000) | — |
 | 2026-12-11 | C2 expanded: refresh-token rotation + reuse detection, Secure/HttpOnly cookies, HTTPS, CSRF (D-020) | (waiting for review) |
 | 2026-12-11 | Development paused after C1 for plan review | User |
+| 2026-12-11 | Rebrand to OnlyYou for all Bangladeshi universities (D-021); universities table (D-006); address as a priority preference (D-022) | User |

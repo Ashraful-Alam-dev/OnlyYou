@@ -1,10 +1,15 @@
+CREATE TYPE "public"."division" AS ENUM('dhaka', 'chattogram', 'rajshahi', 'khulna', 'barishal', 'sylhet', 'rangpur', 'mymensingh');--> statement-breakpoint
 CREATE TYPE "public"."gender" AS ENUM('man', 'woman', 'nonbinary', 'prefer_not');--> statement-breakpoint
+CREATE TYPE "public"."hide_campus" AS ENUM('off', 'my_department', 'my_university');--> statement-breakpoint
 CREATE TYPE "public"."job_status" AS ENUM('queued', 'running', 'done', 'failed');--> statement-breakpoint
+CREATE TYPE "public"."location_priority" AS ENUM('must', 'high');--> statement-breakpoint
+CREATE TYPE "public"."location_scope" AS ENUM('anywhere', 'same_division', 'same_district', 'same_university');--> statement-breakpoint
 CREATE TYPE "public"."notification_type" AS ENUM('interest', 'match', 'message', 'ocr_done', 'cupid_drop', 'birthday', 'system');--> statement-breakpoint
 CREATE TYPE "public"."objective" AS ENUM('long_term', 'casual', 'blind_date');--> statement-breakpoint
 CREATE TYPE "public"."otp_purpose" AS ENUM('verify', 'reset');--> statement-breakpoint
 CREATE TYPE "public"."report_reason" AS ENUM('fake_profile', 'harassment', 'inappropriate_photo', 'spam', 'underage', 'other');--> statement-breakpoint
 CREATE TYPE "public"."report_status" AS ENUM('open', 'dismissed', 'actioned');--> statement-breakpoint
+CREATE TYPE "public"."university_type" AS ENUM('public', 'private');--> statement-breakpoint
 CREATE TYPE "public"."upload_kind" AS ENUM('photo', 'pdf');--> statement-breakpoint
 CREATE TYPE "public"."upload_status" AS ENUM('pending', 'ready', 'deleted');--> statement-breakpoint
 CREATE TYPE "public"."user_role" AS ENUM('user', 'admin');--> statement-breakpoint
@@ -151,8 +156,13 @@ CREATE TABLE "profiles" (
 	"phone" text,
 	"phone_visibility" "visibility" DEFAULT 'only_me' NOT NULL,
 	"email_visibility" "visibility" DEFAULT 'only_me' NOT NULL,
+	"university_slug" text,
 	"department" text,
 	"session" text,
+	"division" "division",
+	"district" text,
+	"area" text,
+	"area_visibility" "visibility" DEFAULT 'only_me' NOT NULL,
 	"profession" text,
 	"bio" text,
 	"hobbies" text[] DEFAULT '{}'::text[] NOT NULL,
@@ -162,7 +172,9 @@ CREATE TABLE "profiles" (
 	"age_min" smallint DEFAULT 18 NOT NULL,
 	"age_max" smallint DEFAULT 30 NOT NULL,
 	"partner_preferences" text,
-	"hide_department" boolean DEFAULT false NOT NULL,
+	"location_scope" "location_scope" DEFAULT 'same_division' NOT NULL,
+	"location_priority" "location_priority" DEFAULT 'high' NOT NULL,
+	"hide_campus" "hide_campus" DEFAULT 'off' NOT NULL,
 	"completion" smallint DEFAULT 0 NOT NULL,
 	"paused_at" timestamp with time zone,
 	"hidden_at" timestamp with time zone,
@@ -173,7 +185,9 @@ CREATE TABLE "profiles" (
 	CONSTRAINT "profiles_completion" CHECK ("profiles"."completion" BETWEEN 0 AND 100),
 	CONSTRAINT "profiles_adult" CHECK ("profiles"."dob" <= (CURRENT_DATE - INTERVAL '18 years')),
 	CONSTRAINT "profiles_phone" CHECK ("profiles"."phone" IS NULL OR "profiles"."phone" ~ '^01[3-9][0-9]{8}$'),
-	CONSTRAINT "profiles_hobbies" CHECK (cardinality("profiles"."hobbies") <= 15)
+	CONSTRAINT "profiles_hobbies" CHECK (cardinality("profiles"."hobbies") <= 15),
+	CONSTRAINT "profiles_district_needs_division" CHECK ("profiles"."district" IS NULL OR "profiles"."division" IS NOT NULL),
+	CONSTRAINT "profiles_area_len" CHECK ("profiles"."area" IS NULL OR char_length("profiles"."area") <= 120)
 );
 --> statement-breakpoint
 CREATE TABLE "refresh_tokens" (
@@ -199,6 +213,29 @@ CREATE TABLE "reports" (
 	"reviewed_by" uuid,
 	"reviewed_at" timestamp with time zone,
 	"resolution" text,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+--> statement-breakpoint
+CREATE TABLE "universities" (
+	"slug" text PRIMARY KEY NOT NULL,
+	"name" text NOT NULL,
+	"short_name" text NOT NULL,
+	"domains" text[] NOT NULL,
+	"type" "university_type" NOT NULL,
+	"division" "division" NOT NULL,
+	"district" text NOT NULL,
+	"active" boolean DEFAULT true NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "universities_name_unique" UNIQUE("name"),
+	CONSTRAINT "universities_has_domain" CHECK (cardinality("universities"."domains") >= 1)
+);
+--> statement-breakpoint
+CREATE TABLE "university_requests" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"email" "citext" NOT NULL,
+	"domain" text NOT NULL,
+	"university_name" text NOT NULL,
+	"status" "report_status" DEFAULT 'open' NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 --> statement-breakpoint
@@ -249,6 +286,7 @@ ALTER TABLE "photos" ADD CONSTRAINT "photos_user_id_users_id_fk" FOREIGN KEY ("u
 ALTER TABLE "photos" ADD CONSTRAINT "photos_upload_id_uploads_id_fk" FOREIGN KEY ("upload_id") REFERENCES "public"."uploads"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "profile_embeddings" ADD CONSTRAINT "profile_embeddings_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "profiles" ADD CONSTRAINT "profiles_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "profiles" ADD CONSTRAINT "profiles_university_slug_universities_slug_fk" FOREIGN KEY ("university_slug") REFERENCES "public"."universities"("slug") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "refresh_tokens" ADD CONSTRAINT "refresh_tokens_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "reports" ADD CONSTRAINT "reports_reporter_id_users_id_fk" FOREIGN KEY ("reporter_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "reports" ADD CONSTRAINT "reports_reported_id_users_id_fk" FOREIGN KEY ("reported_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
@@ -269,9 +307,13 @@ CREATE INDEX "pdf_imports_user_idx" ON "pdf_imports" USING btree ("user_id","cre
 CREATE UNIQUE INDEX "photos_user_position_uq" ON "photos" USING btree ("user_id","position");--> statement-breakpoint
 CREATE INDEX "profile_embeddings_self_hnsw" ON "profile_embeddings" USING hnsw ("self_vec" vector_cosine_ops);--> statement-breakpoint
 CREATE INDEX "profile_embeddings_seek_hnsw" ON "profile_embeddings" USING hnsw ("seek_vec" vector_cosine_ops);--> statement-breakpoint
+CREATE INDEX "profiles_location_idx" ON "profiles" USING btree ("division","district");--> statement-breakpoint
+CREATE INDEX "profiles_university_idx" ON "profiles" USING btree ("university_slug");--> statement-breakpoint
 CREATE INDEX "profiles_discover_idx" ON "profiles" USING btree ("objective","gender","created_at" DESC NULLS LAST,"user_id" DESC NULLS LAST) WHERE "profiles"."completion" >= 60 AND "profiles"."hidden_at" IS NULL AND "profiles"."paused_at" IS NULL;--> statement-breakpoint
 CREATE INDEX "refresh_tokens_family_idx" ON "refresh_tokens" USING btree ("family_id");--> statement-breakpoint
 CREATE UNIQUE INDEX "reports_one_open_uq" ON "reports" USING btree ("reporter_id","reported_id") WHERE "reports"."status" = 'open';--> statement-breakpoint
 CREATE INDEX "reports_reported_idx" ON "reports" USING btree ("reported_id","created_at" DESC NULLS LAST);--> statement-breakpoint
 CREATE INDEX "reports_status_idx" ON "reports" USING btree ("status","created_at" DESC NULLS LAST);--> statement-breakpoint
+CREATE INDEX "universities_domains_gin" ON "universities" USING gin ("domains");--> statement-breakpoint
+CREATE UNIQUE INDEX "university_requests_open_uq" ON "university_requests" USING btree ("domain") WHERE "university_requests"."status" = 'open';--> statement-breakpoint
 CREATE INDEX "uploads_pending_idx" ON "uploads" USING btree ("created_at") WHERE "uploads"."status" = 'pending';

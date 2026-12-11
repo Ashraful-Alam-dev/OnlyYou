@@ -8,14 +8,13 @@ const good = {
   ACCESS_TOKEN_TTL_SECONDS: '900',
   REFRESH_TOKEN_TTL_DAYS: '7',
   OTP_TTL_MINUTES: '10',
-  ALLOWED_EMAIL_DOMAINS: 'sust.edu,student.sust.edu',
   MIN_AGE: '18',
   CLOUDINARY_CLOUD_NAME: 'c',
   CLOUDINARY_API_KEY: 'k',
   CLOUDINARY_API_SECRET: 's',
   CLOUDINARY_FOLDER: 'onlyyou',
   BREVO_API_KEY: 'xkeysib-abc',
-  BREVO_SENDER_EMAIL: 'a@student.sust.edu',
+  BREVO_SENDER_EMAIL: 'hello@onlyyou.app',
   BREVO_SENDER_NAME: 'OnlyYou',
   EMBEDDING_PROVIDER: 'transformers',
   TRANSFORMER_MODEL: 'Xenova/all-MiniLM-L6-v2',
@@ -49,9 +48,7 @@ describe('validateEnv', () => {
     }
   });
 
-  it('rejects a bad email domain list', () => {
-    expect(() => validateEnv({ ...good, ALLOWED_EMAIL_DOMAINS: '@sust.edu' })).toThrow(
-      /ALLOWED_EMAIL_DOMAINS/,
-    );
+  it('rejects a Redis prefix that could collide with other apps', () => {
+    expect(() => validateEnv({ ...good, REDIS_PREFIX: 'OY:*' })).toThrow(/REDIS_PREFIX/);
   });
 });
