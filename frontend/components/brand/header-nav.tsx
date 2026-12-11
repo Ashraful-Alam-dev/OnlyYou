@@ -1,6 +1,6 @@
 "use client";
 
-import { Bell, Compass, Sparkles } from "lucide-react";
+import { Bell, Compass, ShieldCheck, Sparkles } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { AnimatePresence, motion } from "motion/react";
@@ -9,7 +9,7 @@ import { useCallback, useEffect, useState } from "react";
 import { buttonVariants } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Skeleton } from "@/components/ui/skeleton";
-import { api, renewSession } from "@/lib/client-api";
+import { api, renewSession, type Me } from "@/lib/client-api";
 import type { AppNotification } from "@/lib/discover";
 import { cn } from "@/lib/utils";
 
@@ -31,6 +31,7 @@ export function HeaderNav() {
   const pathname = usePathname();
   const [auth, setAuth] = useState<Auth>("unknown");
   const [unread, setUnread] = useState(0);
+  const [admin, setAdmin] = useState(false);
 
   const refresh = useCallback(() => {
     probe()
@@ -57,6 +58,22 @@ export function HeaderNav() {
       window.removeEventListener("focus", onFocus);
     };
   }, [auth, refresh]);
+
+  // Once per sign-in, not per page: only to show the Admin link. Plain fetch, so a hiccup here
+  // never sends anyone to /login.
+  useEffect(() => {
+    if (auth !== "in") return;
+    let live = true;
+    fetch("/api/auth/me", { credentials: "same-origin" })
+      .then((r) => (r.ok ? (r.json() as Promise<Me>) : null))
+      .then((me) => live && setAdmin(me?.role === "admin"))
+      .catch(() => {
+        /* no link then */
+      });
+    return () => {
+      live = false;
+    };
+  }, [auth]);
 
   if (auth === "unknown") return <Skeleton className="h-8 w-28" />;
   if (auth === "out") {
@@ -85,6 +102,14 @@ export function HeaderNav() {
       >
         <Sparkles /> <span className="hidden sm:inline">Best match</span>
       </Link>
+      {admin && (
+        <Link
+          href="/admin"
+          className={buttonVariants({ variant: pathname.startsWith("/admin") ? "secondary" : "ghost", size: "sm" })}
+        >
+          <ShieldCheck /> <span className="hidden sm:inline">Admin</span>
+        </Link>
+      )}
       <Link href="/me/edit" className={buttonVariants({ variant: "ghost", size: "sm", className: "hidden sm:inline-flex" })}>
         Profile
       </Link>

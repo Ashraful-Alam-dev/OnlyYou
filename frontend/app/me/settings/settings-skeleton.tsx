@@ -8,7 +8,7 @@ export function SettingsSkeleton() {
         <Skeleton className="h-7 w-28" />
         <Skeleton className="h-4 w-72" />
       </div>
-      {[3, 1, 1].map((rows, i) => (
+      {[4, 1, 1].map((rows, i) => (
         <div key={i} className="space-y-4 rounded-xl border p-5">
           <Skeleton className="h-5 w-40" />
           <Skeleton className="h-4 w-full max-w-md" />

@@ -19,5 +19,12 @@ export default function SettingsPage() {
 
 async function Loader() {
   const me = await serverApi<MyProfile>("/me/profile", "/me/settings");
-  return <SettingsForm initial={me.settings} phone={me.phone} area={me.area} />;
+  return (
+    <SettingsForm
+      initial={me.settings}
+      phone={me.phone}
+      area={me.area}
+      hasSocial={!!(me.whatsapp || me.instagram || me.telegram || me.snapchat)}
+    />
+  );
 }

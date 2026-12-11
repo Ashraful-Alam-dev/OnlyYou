@@ -12,6 +12,8 @@ import { UploadsModule } from './uploads/uploads.module';
 import { UniversitiesModule } from './universities/universities.module';
 import { DiscoverModule } from './discover/discover.module';
 import { MatchingModule } from './matching/best-match';
+import { AdminModule } from './admin/admin.module';
+import { ReportsModule } from './reports/reports.module';
 
 /** The api process: HTTP (and WebSocket from C4). It adds jobs but never runs them. */
 @Module({
@@ -29,6 +31,8 @@ import { MatchingModule } from './matching/best-match';
     ImportsModule,
     DiscoverModule,
     MatchingModule,
+    ReportsModule,
+    AdminModule,
   ],
 })
 export class AppModule {}

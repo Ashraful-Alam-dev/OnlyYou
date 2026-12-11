@@ -22,6 +22,8 @@ export type ProfileReadModel = {
   emailVisibility: Visibility;
   phone: string | null;
   phoneVisibility: Visibility;
+  socials: Socials;
+  socialVisibility: Visibility;
   university: { slug: string; name: string; shortName: string } | null;
   department: string | null;
   session: string | null;
@@ -48,6 +50,10 @@ export type ProfileReadModel = {
 
 export type PhotoUrls = { thumb: string; full: string };
 
+export const SOCIALS = ['whatsapp', 'instagram', 'telegram', 'snapchat'] as const;
+export type Social = (typeof SOCIALS)[number];
+export type Socials = Record<Social, string | null>;
+
 export type PublicProfile = {
   id: string;
   name: string;
@@ -68,8 +74,12 @@ export type PublicProfile = {
   partnerPreferences: string | null;
   phone?: string;
   email?: string;
+  whatsapp?: string;
+  instagram?: string;
+  telegram?: string;
+  snapchat?: string;
   completion: number;
-  /** blurred = blind-date photos the viewer hasn't unlocked yet (D-018; unlock in C4) */
+  /** blurred = a blind-date profile: blurred for everyone but the owner (D-018, D-029) */
   photoMode: PhotoMode;
   photos: ({ id: string; position: number } & PhotoUrls)[];
 };
@@ -83,14 +93,23 @@ export function canSee(visibility: Visibility, relation: Relation): boolean {
   return relation === 'self';
 }
 
-/** Blind-date profiles show blurred photos to everyone but the owner (C4 adds the 10-message unlock). */
+/**
+ * Contact details (phone, email, socials) are how matched people get in touch (D-029):
+ * a mutual match always sees them, whatever the setting. The setting only decides whether
+ * strangers and admirers see them too (`everyone`).
+ */
+export function canSeeContact(visibility: Visibility, relation: Relation): boolean {
+  return relation === 'self' || relation === 'match' || visibility === 'everyone';
+}
+
+/** Blind-date profiles stay blurred to everyone but the owner, matches included (D-029). */
 export function photoMode(p: Pick<ProfileReadModel, 'objective'>, relation: Relation): PhotoMode {
   return p.objective === 'blind_date' && relation !== 'self' ? 'blurred' : 'clear';
 }
 
 /**
- * The profile as `relation` may see it: age instead of date of birth; phone, email and area only
- * when their visibility allows; never settings, status or the location preference.
+ * The profile as `relation` may see it: age instead of date of birth; area only when its visibility
+ * allows; contacts always for a match, otherwise only when set to everyone; never settings, status or the location preference.
  * `urls` holds the already-signed URLs for each photo, in the mode photoMode() chose.
  */
 export function toPublicProfile(
@@ -125,7 +144,10 @@ export function toPublicProfile(
   };
   // Optional fields are added only when allowed, so a hidden value is absent, not null.
   if (p.area && canSee(p.areaVisibility, relation)) out.area = p.area;
-  if (p.phone && canSee(p.phoneVisibility, relation)) out.phone = p.phone;
-  if (canSee(p.emailVisibility, relation)) out.email = p.email;
+  if (p.phone && canSeeContact(p.phoneVisibility, relation)) out.phone = p.phone;
+  if (canSeeContact(p.emailVisibility, relation)) out.email = p.email;
+  if (canSeeContact(p.socialVisibility, relation)) {
+    for (const k of SOCIALS) if (p.socials[k]) out[k] = p.socials[k]!;
+  }
   return out;
 }

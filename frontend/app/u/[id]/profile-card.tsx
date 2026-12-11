@@ -1,6 +1,6 @@
 "use client";
 
-import { Ban, GraduationCap, Heart, Mail, MapPin, MoreHorizontal, Phone } from "lucide-react";
+import { Ban, Flag, GraduationCap, Heart, MapPin, MoreHorizontal } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { motion } from "motion/react";
@@ -9,6 +9,8 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { MatchDialog } from "@/components/discover/match-dialog";
 import { useShoot } from "@/components/discover/use-shoot";
+import { ContactLinks, hasContacts } from "@/components/profile/contact-links";
+import { ReportDialog } from "@/components/profile/report-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -25,6 +27,7 @@ export function ProfileCard({ view }: { view: ProfileView }) {
   const [shot, setShot] = useState(view.shot);
   const [matched, setMatched] = useState(relation === "match");
   const [photo, setPhoto] = useState(0);
+  const [reporting, setReporting] = useState(false);
   const blurred = p.photoMode === "blurred";
   const objective = OBJECTIVES.find((o) => o.key === p.objective);
   const place = [p.area, placeLabel(p)].filter(Boolean).join(", ");
@@ -33,7 +36,11 @@ export function ProfileCard({ view }: { view: ProfileView }) {
     setShot(true);
     const ok = await shoot({ id: p.id, name: p.name, photo: p.photos[0]?.thumb ?? null, blurred });
     if (!ok) setShot(false);
-    else if (relation === "admirer") setMatched(true); // they shot first: this makes it mutual
+    else if (relation === "admirer") {
+      // They shot first: this makes it mutual, and the api now sends their contact details.
+      setMatched(true);
+      router.refresh();
+    }
   };
 
   const onBlock = async () => {
@@ -79,7 +86,7 @@ export function ProfileCard({ view }: { view: ProfileView }) {
         )}
         {blurred && (
           <Badge variant="secondary" className="absolute bottom-3 left-3">
-            🙈 Blind date: photos unlock after you chat
+            🙈 Blind date: photos stay blurred
           </Badge>
         )}
       </div>
@@ -107,6 +114,9 @@ export function ProfileCard({ view }: { view: ProfileView }) {
               <MoreHorizontal />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
+              <DropdownMenuItem onClick={() => setReporting(true)}>
+                <Flag /> Report {p.name.split(" ")[0]}
+              </DropdownMenuItem>
               <DropdownMenuItem variant="destructive" onClick={onBlock}>
                 <Ban /> Block {p.name.split(" ")[0]}
               </DropdownMenuItem>
@@ -126,7 +136,7 @@ export function ProfileCard({ view }: { view: ProfileView }) {
           Edit my profile
         </Link>
       ) : matched ? (
-        <div className="rounded-lg border bg-muted/50 p-3 text-center text-sm">💘 You matched. Chat opens in the next update.</div>
+        <div className="rounded-lg border bg-muted/50 p-3 text-center text-sm">💘 You matched! Say hi using the details below.</div>
       ) : (
         <Button size="lg" className="w-full" onClick={onShoot} disabled={shot || pending.has(p.id)}>
           <Heart className={cn(shot && "fill-current")} />
@@ -160,26 +170,42 @@ export function ProfileCard({ view }: { view: ProfileView }) {
       <Section title="Thoughts on life">{p.lifeThoughts}</Section>
       <Section title="Looking for">{p.partnerPreferences}</Section>
 
-      {(p.phone || p.email) && (
-        <section className="space-y-1 rounded-lg border p-3 text-sm">
-          {p.phone && (
-            <p className="flex items-center gap-2">
-              <Phone className="size-4" /> {p.phone}
+      {relation !== "self" && (matched || hasContacts(p)) && (
+        <section className="space-y-3 rounded-xl border p-4">
+          <h2 className="text-sm font-semibold">Get in touch</h2>
+          {hasContacts(p) ? (
+            <ContactLinks contacts={p} />
+          ) : (
+            // Just matched on this page: the details come with the next load of the profile.
+            <p className="text-sm text-muted-foreground">
+              {matched && relation !== "match" ? (
+                <button type="button" className="underline underline-offset-4" onClick={() => router.refresh()}>
+                  Show {p.name.split(" ")[0]}&apos;s contact details
+                </button>
+              ) : (
+                `${p.name.split(" ")[0]} hasn't added any contact details yet.`
+              )}
             </p>
           )}
-          {p.email && (
-            <p className="flex items-center gap-2">
-              <Mail className="size-4" /> {p.email}
-            </p>
-          )}
+          <p className="text-xs text-muted-foreground">Chat coming soon 💬</p>
         </section>
       )}
+
+      {relation !== "self" && (
+        <div className="flex justify-center">
+          <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={() => setReporting(true)}>
+            <Flag /> Report {p.name.split(" ")[0]}
+          </Button>
+        </div>
+      )}
+      <ReportDialog key={p.id} user={p} open={reporting} onOpenChange={setReporting} />
 
       <MatchDialog
         match={match}
         onClose={() => {
           closeMatch();
           setMatched(true);
+          router.refresh();
         }}
       />
     </motion.div>

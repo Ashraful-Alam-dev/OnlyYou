@@ -9,6 +9,8 @@ const base: ProfileReadModel = {
   emailVisibility: 'only_me',
   phone: '01712345678',
   phoneVisibility: 'only_me',
+  socials: { whatsapp: '+8801712345678', instagram: 'nabila.r', telegram: null, snapchat: null },
+  socialVisibility: 'matches',
   university: { slug: 'du', name: 'University of Dhaka', shortName: 'DU' },
   department: 'CSE',
   session: '2021-22',
@@ -67,20 +69,28 @@ describe('toPublicProfile', () => {
     expect(JSON.stringify(out)).not.toContain('2003-04-21');
   });
 
-  it('phone only_me: absent for strangers and matches', () => {
-    expect(view({}, 'stranger')).not.toHaveProperty('phone');
-    expect(view({}, 'match')).not.toHaveProperty('phone');
+  it('a match always sees phone, email and socials, even when set to only_me (D-029)', () => {
+    const v = view({ socialVisibility: 'only_me' }, 'match');
+    expect(v.phone).toBe('01712345678');
+    expect(v.email).toBe('nabila@du.ac.bd');
+    expect(v.whatsapp).toBe('+8801712345678');
+    expect(v.instagram).toBe('nabila.r');
+    expect(v).not.toHaveProperty('telegram');
+  });
+
+  it('strangers and admirers see contacts only when set to everyone', () => {
+    for (const rel of ['stranger', 'admirer'] as const) {
+      const hidden = view({ phoneVisibility: 'matches' }, rel);
+      for (const k of ['phone', 'email', 'whatsapp', 'instagram']) expect(hidden).not.toHaveProperty(k);
+      const open = view({ phoneVisibility: 'everyone', emailVisibility: 'everyone', socialVisibility: 'everyone' }, rel);
+      expect(open.phone).toBe('01712345678');
+      expect(open.email).toBe('nabila@du.ac.bd');
+      expect(open.instagram).toBe('nabila.r');
+    }
     expect(view({}, 'self').phone).toBe('01712345678');
   });
 
-  it('phone matches: only matches see it', () => {
-    expect(view({ phoneVisibility: 'matches' }, 'stranger')).not.toHaveProperty('phone');
-    expect(view({ phoneVisibility: 'matches' }, 'match').phone).toBe('01712345678');
-  });
-
-  it('email and area follow their own visibility', () => {
-    expect(view({ emailVisibility: 'everyone' }, 'stranger').email).toBe('nabila@du.ac.bd');
-    expect(view({}, 'stranger')).not.toHaveProperty('email');
+  it('area follows its own visibility', () => {
     expect(view({}, 'match')).not.toHaveProperty('area');
     expect(view({ areaVisibility: 'matches' }, 'match').area).toBe('Mirpur 10');
   });

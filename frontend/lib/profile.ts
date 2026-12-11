@@ -23,6 +23,12 @@ export type MyProfile = {
   age: number;
   gender: Gender | null;
   phone: string | null;
+  /** E.164, e.g. +8801712345678 */
+  whatsapp: string | null;
+  /** Usernames without the @ */
+  instagram: string | null;
+  telegram: string | null;
+  snapchat: string | null;
   university: { slug: string; name: string; shortName: string } | null;
   department: string | null;
   session: string | null;
@@ -43,6 +49,8 @@ export type MyProfile = {
   settings: {
     phoneVisibility: Visibility;
     emailVisibility: Visibility;
+    /** WhatsApp, Instagram, Telegram and Snapchat together. Matches always see them. */
+    socialVisibility: Visibility;
     areaVisibility: Visibility;
     paused: boolean;
     hideCampus: HideCampus;

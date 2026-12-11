@@ -94,6 +94,7 @@ describe('my profile', () => {
     expect(res.body.settings).toEqual({
       phoneVisibility: 'only_me',
       emailVisibility: 'only_me',
+      socialVisibility: 'matches',
       areaVisibility: 'only_me',
       paused: false,
       hideCampus: 'off',
@@ -182,15 +183,19 @@ describe('privacy: GET /users/:id', () => {
     await db.insert(matches).values({ userA: a, userB: b });
   });
 
-  it('phone only_me: a stranger and a match never see it; the dob is never sent', async () => {
-    for (const viewer of [stranger, match]) {
-      const res = await get(viewer, `/users/${owner.id}`).expect(200);
-      expect(res.body.profile).not.toHaveProperty('phone');
-      expect(res.body.profile).not.toHaveProperty('email');
-      expect(res.body.profile).not.toHaveProperty('area');
-      expect(JSON.stringify(res.body)).not.toContain('01812345678');
-      expect(res.body.profile).not.toHaveProperty('dob');
-      expect(res.body.profile.age).toBe(22);
+  it('phone only_me: a stranger never sees it, a match always does (D-029); the dob is never sent', async () => {
+    const res = await get(stranger, `/users/${owner.id}`).expect(200);
+    expect(res.body.profile).not.toHaveProperty('phone');
+    expect(res.body.profile).not.toHaveProperty('email');
+    expect(res.body.profile).not.toHaveProperty('area');
+    expect(JSON.stringify(res.body)).not.toContain('01812345678');
+    const seen = await get(match, `/users/${owner.id}`).expect(200);
+    expect(seen.body.profile.phone).toBe('01812345678');
+    expect(seen.body.profile.email).toBeDefined();
+    expect(seen.body.profile).not.toHaveProperty('area');
+    for (const r of [res, seen]) {
+      expect(r.body.profile).not.toHaveProperty('dob');
+      expect(r.body.profile.age).toBe(22);
     }
     expect((await get(match, `/users/${owner.id}`)).body.relation).toBe('match');
   });

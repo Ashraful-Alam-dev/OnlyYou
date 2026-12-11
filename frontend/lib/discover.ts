@@ -61,10 +61,25 @@ export type ProfileView = {
     partnerPreferences: string | null;
     phone?: string;
     email?: string;
+    whatsapp?: string;
+    instagram?: string;
+    telegram?: string;
+    snapchat?: string;
     photoMode: PhotoMode;
     photos: Photo[];
   };
 };
+
+/** POST /reports reasons (backend reportReason enum) with their labels. */
+export const REPORT_REASONS = [
+  { key: "fake_profile", label: "Fake profile or catfish" },
+  { key: "harassment", label: "Harassment or threats" },
+  { key: "inappropriate_photo", label: "Inappropriate photo" },
+  { key: "spam", label: "Spam or scam" },
+  { key: "underage", label: "Under 18" },
+  { key: "other", label: "Something else" },
+] as const;
+export type ReportReason = (typeof REPORT_REASONS)[number]["key"];
 
 export const cap = (s: string | null | undefined) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : "");
 

@@ -48,17 +48,20 @@ type Update = (patch: Partial<MyProfile>) => void;
 function useSave(onSaved: Update) {
   const [pending, setPending] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
-  async function save(body: Record<string, unknown>, ok: string) {
+  /** Resolves to the saved profile, or null when it failed. */
+  async function save(body: Record<string, unknown>, ok: string): Promise<MyProfile | null> {
     setPending(true);
     setErrors({});
     try {
       const next = await api<MyProfile>("/me/profile", { method: "PATCH", body });
       onSaved(next);
       toast.success(ok);
+      return next;
     } catch (err) {
       const field = err instanceof ApiError && err.code ? CODE_FIELD[err.code] : undefined;
       setErrors(field ? { [field]: (err as ApiError).message } : fieldErrors(err));
       toast.error(errorText(err));
+      return null;
     } finally {
       setPending(false);
     }
@@ -536,17 +539,39 @@ function WantsSection({ profile, onSaved, score }: SectionProps) {
 
 // ---------- contact ----------
 
+const SOCIALS = [
+  { key: "whatsapp", label: "WhatsApp", placeholder: "+8801712345678", type: "tel", inputMode: "tel" },
+  { key: "instagram", label: "Instagram", placeholder: "@username" },
+  { key: "telegram", label: "Telegram", placeholder: "@username" },
+  { key: "snapchat", label: "Snapchat", placeholder: "@username" },
+] as const;
+type SocialKey = (typeof SOCIALS)[number]["key"];
+
 function ContactSection({ profile, onSaved, score }: SectionProps) {
   const { pending, errors, save, clear } = useSave(onSaved);
   const [phone, setPhone] = useState(str(profile.phone));
-  const vis = (v: string) => (v === "only_me" ? "only you" : v === "matches" ? "your matches" : "everyone");
+  const [social, setSocial] = useState<Record<SocialKey, string>>({
+    whatsapp: str(profile.whatsapp),
+    instagram: str(profile.instagram),
+    telegram: str(profile.telegram),
+    snapchat: str(profile.snapchat),
+  });
+  // Matches always see contact details; the privacy setting only decides who else does.
+  const alsoEveryone = (v: string) => (v === "everyone" ? ", and so does everyone else" : "");
   return (
     <Section
       id="contact"
-      description="Hidden by default. You decide who sees what in Privacy."
+      description="When you match, you both see each other's contact details. That's how you get in touch for now (chat is coming soon)."
       score={score}
       pending={pending}
-      onSubmit={() => save({ phone }, "Saved. Your number is safe with us. 🔒")}
+      onSubmit={async () => {
+        const next = await save({ phone, ...social }, "Saved. Your details are safe with us. 🔒");
+        // The api tidies what was typed (+880…, no @, links → usernames): show its version.
+        if (next) {
+          setPhone(str(next.phone));
+          setSocial({ whatsapp: str(next.whatsapp), instagram: str(next.instagram), telegram: str(next.telegram), snapchat: str(next.snapchat) });
+        }
+      }}
     >
       <FieldGroup className="grid gap-4 sm:grid-cols-2">
         <TextField
@@ -562,16 +587,39 @@ function ContactSection({ profile, onSaved, score }: SectionProps) {
             clear("phone");
           }}
           error={errors.phone}
-          description={`Seen by ${vis(profile.settings.phoneVisibility)}.`}
+          description={`Your matches always see it${alsoEveryone(profile.settings.phoneVisibility)}.`}
         />
         <Field>
           <FieldLabel htmlFor="email">University email</FieldLabel>
           <Input id="email" value={profile.email} disabled />
-          <FieldDescription>Verified ✓ · seen by {vis(profile.settings.emailVisibility)}.</FieldDescription>
+          <FieldDescription>Verified ✓ · your matches always see it{alsoEveryone(profile.settings.emailVisibility)}.</FieldDescription>
         </Field>
+        {SOCIALS.map((s) => (
+          <TextField
+            key={s.key}
+            id={s.key}
+            label={`${s.label} (optional)`}
+            placeholder={s.placeholder}
+            type={"type" in s ? s.type : "text"}
+            inputMode={"inputMode" in s ? s.inputMode : undefined}
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            maxLength={s.key === "whatsapp" ? 20 : 100}
+            value={social[s.key]}
+            onChange={(v) => {
+              setSocial((f) => ({ ...f, [s.key]: v }));
+              clear(s.key);
+            }}
+            error={errors[s.key]}
+          />
+        ))}
       </FieldGroup>
-      <Link href="/me/settings" className={buttonVariants({ variant: "link", className: "mt-2 px-0" })}>
-        Change who sees these →
+      <p className="mt-3 text-xs text-muted-foreground">
+        Usernames or profile links both work. Your matches always see these{alsoEveryone(profile.settings.socialVisibility)}.
+      </p>
+      <Link href="/me/settings" className={buttonVariants({ variant: "link", className: "mt-1 px-0" })}>
+        Change who else sees these →
       </Link>
     </Section>
   );

@@ -163,42 +163,39 @@ Old C4 + C5 + C6.
 
 ---
 
-## C4. Talking and safety: chat, reports, admin, scheduler (`not started`)
-Old C7 + C8.
+## C4. Safety, contacts and admin: reports, admin, scheduler (`ready for commit`)
+Old C7 + C8. Live chat moved to "coming soon" (D-029); matched people connect through contact details instead.
 
-### Part A. Chat: WebSocket
+### Part A. Contacts on a match (replaces chat for now)
 **Goals**
-- Socket.IO on the api + Redis adapter; auth by a 60 s single-use **WS ticket** (D-011) issued only to a valid access-token session.
-- Events: `message:send` (ack, `clientId`), `message:new`, `message:read`, `typing`, `presence`, `notification:new`.
-- Matched, non-blocked, non-suspended only; 10 msgs / 5 s; 2,000 chars.
-- History with keyset pagination; **icebreakers**; **blind-date photo unblur** after 10 messages each.
-- Session revoked (logout, suspension) → sockets of that user disconnected.
-
-**UI**: `/chat` list with skeleton rows and unread dots, `/chat/[matchId]` bubbles animate in, typing dots, optimistic send with retry icon, "photos unlocked 🔓" moment.
+- A mutual match always sees phone, email and the new social handles (WhatsApp, Instagram, Telegram, Snapchat); settings decide only whether everyone else does.
+- Handles are edited in the Contact section of `/me/edit`, checked for format, and shown as tap-to-open links (wa.me, instagram.com, t.me, snapchat.com/add).
+- The "It's a match!" dialog and the match's profile show the contacts; "Chat coming soon 💬" where chat would be.
+- Blind date stays blind after a match.
+- Chat code kept on the local branch `feature/chat-later` (WS ticket, Socket.IO + Redis adapter, events, history, unblur), not shipped.
 
 **Verification**
-- [ ] Two browsers chat live; reconnect keeps full history.
-- [ ] Same `clientId` twice → one message.
-- [ ] Unmatched/blocked send → error ack, nothing stored.
-- [ ] Two api instances (4100, 4101) still chat.
-- [ ] Logout in one tab disconnects that user's socket.
+- [x] A match sees phone, email and handles even when set to only me; a stranger or admirer does not.
+- [x] Handles are cleaned (`@name`, profile links, `01…` → `+880…`) and bad ones are refused.
+- [x] A blind-date match still sees blurred photos, and sees the contacts.
 
 ### Part B. Safety and admin: reports, suspend, soft delete, audit, scheduler, dashboard
 **Goals**
-- `POST /reports` (message reports keep a copy); 3 distinct reporters in 24 h → auto-hide + admin notified.
-- Admin API + `/admin`: demography (by university, division, district too), university requests (approve → adds the university), pairs and messages per day, report queue, user search, suspend/lift, soft delete/restore, audit log.
+- `POST /reports` (profiles only; message reports wait for chat); 3 distinct reporters in 24 h → auto-hide + admin notified.
+- Admin API + `/admin`: demography (by university, division, district too), university requests (approve → adds the university), pairs and signups per day, report queue, user search, suspend/lift, soft delete/restore, unhide, audit log.
 - `AuditService.log()` in the same transaction as each action.
-- Suspension/soft delete: all refresh-token families revoked, sockets disconnected, hidden everywhere.
-- Scheduler: reconcile, lift suspensions, orphan uploads, stats snapshot, purge, 30-day hard delete, **Cupid drop**, **birthday ping**, **weekly nudge email**; `job_runs` makes each safe to run twice.
+- Suspension/soft delete: all refresh-token families revoked, access tokens denied, hidden everywhere.
+- Scheduler: lift suspensions, orphan uploads, stats snapshot, purge, 30-day anonymise; `job_runs` makes each safe to run twice. **Left for later (user, 2026-12-11):** Cupid drop, birthday ping, weekly nudge email.
 
-**UI**: every admin table is **shadcn-table** with server-side pagination, sorting, filters and its loading skeleton; demography charts; confirm dialogs for suspend/delete with reason field.
+**UI**: every admin table is **shadcn-table** with server-side pagination, sorting, filters and its loading skeleton; demography charts; confirm dialogs for suspend/delete with reason field. Report button on profiles; Admin link in the header for admins.
 
 **Verification**
-- [ ] Suspended user: login → 403 with reason; refresh fails; socket kicked; gone from lists.
-- [ ] Soft delete restore within 30 days; purge anonymises after.
-- [ ] `UPDATE audit_logs` fails in the DB.
-- [ ] Each job run twice → effect once.
-- [ ] Non-admin → 403 on every `/admin/*` route.
+- [x] Suspended user: login → 403 with reason (auth suite); refresh fails; access token refused; gone from lists.
+- [x] Soft delete restore within 30 days, not after; anonymise after 30 days, once.
+- [x] `UPDATE audit_logs` fails in the DB (schema-rules suite).
+- [x] Each job run twice → effect once; a failed run can be retried.
+- [x] Non-admin → 403 on every `/admin/*` route.
+- [ ] Admin pages checked in a browser with a signed-in admin.
 
 ---
 
@@ -219,3 +216,5 @@ Old C7 + C8.
 | 2026-12-11 | C3 part A built: PDF autofill (mail + ocr queues, extractor, review card on `/me/edit`); details in D-026 (proposed) | — |
 | 2026-12-11 | C3 part B built: discover, shots, matches, notifications, block; details in D-027 (proposed) | — |
 | 2026-12-11 | C3 part C built: embeddings + pgvector best match, `/match`; details in D-028 (proposed) | — |
+| 2026-12-11 | C4 scope: live chat moved to "coming soon" (kept on `feature/chat-later`); matches share phone, email and social handles instead; blind date stays blind; reports for profiles only; Cupid drop, birthday ping and weekly nudge left for later (D-029) | User |
+| 2026-12-11 | C4 built: contacts on a match, reports + auto-hide, admin API and `/admin`, scheduler with `job_runs`; details in D-029 (proposed) | — |

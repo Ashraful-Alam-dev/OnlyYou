@@ -198,3 +198,23 @@ Status is **Accepted** (you approved) or **Proposed** (waiting for your yes). On
 - **Reasons** (at most 4): same district / division, same campus / department, shared hobbies, same objective, then up to 2 meaningful words in both "what I want" and "who they are".
 - **Page:** `/match`, header link "Best match". Opening it shows the cached result if there is one (still behind the 2.5 s radar); "Search again" runs a fresh search.
 **Revisit when:** Bangla text matters (switch the model, D-009), or people want to filter best match by objective.
+
+## D-029: Contacts instead of chat; safety and scheduler details (2026-12-11) · Proposed
+**Context:** The user moved live chat to "coming soon" and chose contact sharing for matches. The rest of C4 Part B was built as below; say if you want any of it changed.
+**Decisions (user):**
+- **Chat is postponed.** The WebSocket chat code is kept on the local branch `feature/chat-later`. The `messages` and `match_reads` tables stay, unused. Icebreakers and message reports wait for chat. Where chat would be, the app says "Chat coming soon 💬".
+- **A mutual match always sees phone, email and social handles**, whatever the visibility settings say. The settings only decide whether strangers and admirers see them too (`everyone`).
+- **New optional handles:** WhatsApp (a number; a BD `01…` number is stored as `+880…`), Instagram, Telegram and Snapchat usernames. The api checks the format and strips a leading @ or a pasted profile link; the database checks the format too. One `social_visibility` setting (default `matches`).
+- **Blind date stays blind:** photos stay blurred after a match. The 10-message unblur went with chat. Contacts are still shared.
+- **Reports stay, for profiles only.** Cupid drop, birthday ping and the weekly nudge email are left for later.
+**Decisions (proposed):**
+- **Reports:** one open report per reporter and person (a repeat answers `already: true`); 10 a day per reporter. When 3 different people report someone within 24 h, the profile is hidden and every admin gets a `system` notification. Admin accounts are never auto-hidden.
+- **Admin actions:** suspend (1, 3, 7 or 30 days, or until lifted), lift, soft delete, restore (within 30 days), unhide, and resolving a report (dismiss / warn, which sends a `system` notification / suspend). Each action and its audit row commit in one transaction. Suspend and delete revoke every session at once. Admins can't act on themselves or other admins here.
+- **Scheduler** (worker, Asia/Dhaka), each run claimed through `job_runs.run_key` (a failed run may be retried, a done one is skipped):
+  - lift ended suspensions every 10 min;
+  - remove uploads left unconfirmed for 24 h, hourly;
+  - snapshot `daily_stats`, hourly;
+  - purge expired codes and tokens, read notifications older than 90 days and job rows older than 60 days, at 03:00;
+  - anonymise accounts deleted 30+ days ago at 03:30. The user row stays for reports and the audit log; email becomes `deleted+<id>@onlyyou.invalid`, personal fields are cleared, photos are removed from Cloudinary, shots, notifications and sessions are deleted, and matches are closed.
+**Revisit when:** chat ships (bring back `feature/chat-later`, message reports, icebreakers and the unblur question), or people ask to hide contacts from matches.
+

@@ -3,9 +3,13 @@
 import Image from "next/image";
 import Link from "next/link";
 import { motion, useReducedMotion } from "motion/react";
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { ContactLinks, hasContacts, type Contacts } from "@/components/profile/contact-links";
 import { buttonVariants } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Skeleton } from "@/components/ui/skeleton";
+import { api } from "@/lib/client-api";
+import type { ProfileView } from "@/lib/discover";
 
 export type MatchInfo = { id: string; name: string; photo: string | null; blurred: boolean };
 
@@ -40,7 +44,45 @@ function Confetti() {
   );
 }
 
-/** "It's a match!" with confetti. Chat arrives in C4, so the action opens their profile for now. */
+/** Matches always see each other's contact details: GET /users/:id now carries them. */
+function MatchContacts({ id, first }: { id: string; first: string }) {
+  const [state, setState] = useState<{ contacts: Contacts } | "loading" | "error">("loading");
+  useEffect(() => {
+    let live = true;
+    api<ProfileView>(`/users/${encodeURIComponent(id)}`)
+      .then((v) => live && setState({ contacts: v.profile }))
+      .catch(() => live && setState("error"));
+    return () => {
+      live = false;
+    };
+  }, [id]);
+
+  if (state === "loading") {
+    return (
+      <div className="space-y-2" aria-busy aria-label="Loading contact details">
+        <Skeleton className="mx-auto h-4 w-40" />
+        <div className="grid gap-2 sm:grid-cols-2">
+          <Skeleton className="h-14" />
+          <Skeleton className="h-14" />
+        </div>
+      </div>
+    );
+  }
+  if (state === "error") {
+    return <p className="text-sm text-muted-foreground">Their contact details are on {first}&apos;s profile.</p>;
+  }
+  if (!hasContacts(state.contacts)) {
+    return <p className="text-sm text-muted-foreground">{first} hasn&apos;t added contact details yet. Check their profile later.</p>;
+  }
+  return (
+    <div className="space-y-2 text-left">
+      <p className="text-center text-sm font-medium">Here&apos;s how to reach {first}</p>
+      <ContactLinks contacts={state.contacts} className="sm:grid-cols-1" />
+    </div>
+  );
+}
+
+/** "It's a match!" with confetti and how to reach them. Chat is coming later. */
 export function MatchDialog({ match, onClose }: { match: MatchInfo | null; onClose: () => void }) {
   return (
     <Dialog open={match !== null} onOpenChange={(open) => !open && onClose()}>
@@ -68,12 +110,13 @@ export function MatchDialog({ match, onClose }: { match: MatchInfo | null; onClo
             className={`mx-auto size-28 rounded-full object-cover ring-4 ring-primary/30 ${match.blurred ? "blur-sm" : ""}`}
           />
         )}
+        {match && <MatchContacts key={match.id} id={match.id} first={match.name.split(" ")[0]} />}
         {match && (
-          <Link href={`/u/${match.id}`} onClick={onClose} className={buttonVariants({ className: "w-full" })}>
+          <Link href={`/u/${match.id}`} onClick={onClose} className={buttonVariants({ variant: "outline", className: "w-full" })}>
             See {match.name.split(" ")[0]}&apos;s profile
           </Link>
         )}
-        <p className="text-xs text-muted-foreground">Chat opens in the next update. Get your best line ready.</p>
+        <p className="text-xs text-muted-foreground">Chat coming soon 💬</p>
       </DialogContent>
     </Dialog>
   );

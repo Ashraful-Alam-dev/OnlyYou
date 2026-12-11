@@ -30,6 +30,22 @@ const phoneOrNull = ({ value }: { value: unknown }) => {
   const v = value.replace(/[\s-]/g, '');
   return v === '' ? null : v;
 };
+/** WhatsApp: digits with an optional +; a Bangladeshi 01XXXXXXXXX becomes +8801XXXXXXXXX. */
+const whatsappOrNull = ({ value }: { value: unknown }) => {
+  if (typeof value !== 'string') return value;
+  const v = value.replace(/[\s()-]/g, '');
+  if (v === '') return null;
+  return /^01[3-9]\d{8}$/.test(v) ? `+880${v.slice(1)}` : v;
+};
+/** A username: drop a leading @ and a pasted profile link (instagram.com/name → name). */
+const handleOrNull = ({ value }: { value: unknown }) => {
+  if (typeof value !== 'string') return value;
+  let v = value.trim();
+  const link = v.match(/^(?:https?:\/\/)?(?:www\.)?[a-z.]+\.(?:com|me)\/(?:add\/)?([^/?#]+)\/?/i);
+  if (link) v = link[1];
+  v = v.replace(/^@/, '');
+  return v === '' ? null : v;
+};
 /** Trim each hobby, drop blanks and case-insensitive duplicates ("Football" = "football"). */
 const hobbyList = ({ value }: { value: unknown }) => {
   if (!Array.isArray(value)) return value;
@@ -71,6 +87,26 @@ export class UpdateProfileDto {
   @Transform(phoneOrNull)
   @Matches(/^01[3-9]\d{8}$/, { message: 'phone must look like 01712345678' })
   phone?: string | null;
+
+  @IsOptional()
+  @Transform(whatsappOrNull)
+  @Matches(/^\+?\d{10,15}$/, { message: 'whatsapp must be a phone number like +8801712345678' })
+  whatsapp?: string | null;
+
+  @IsOptional()
+  @Transform(handleOrNull)
+  @Matches(/^[A-Za-z0-9._]{1,30}$/, { message: 'instagram must be a username: letters, numbers, . and _' })
+  instagram?: string | null;
+
+  @IsOptional()
+  @Transform(handleOrNull)
+  @Matches(/^[A-Za-z][A-Za-z0-9_]{4,31}$/, { message: 'telegram must be a username of 5 to 32 letters, numbers and _' })
+  telegram?: string | null;
+
+  @IsOptional()
+  @Transform(handleOrNull)
+  @Matches(/^[A-Za-z][A-Za-z0-9._-]{2,14}$/, { message: 'snapchat must be a username of 3 to 15 characters' })
+  snapchat?: string | null;
 
   @IsOptional()
   @Transform(textOrNull)
@@ -172,6 +208,11 @@ export class UpdateSettingsDto {
   @Given()
   @IsIn(visibility.enumValues, { message: 'emailVisibility must be only_me, matches or everyone' })
   emailVisibility?: (typeof visibility.enumValues)[number];
+
+  /** Matches always see contacts; this decides only whether everyone else does too. */
+  @Given()
+  @IsIn(visibility.enumValues, { message: 'socialVisibility must be only_me, matches or everyone' })
+  socialVisibility?: (typeof visibility.enumValues)[number];
 
   @Given()
   @IsIn(visibility.enumValues, { message: 'areaVisibility must be only_me, matches or everyone' })
