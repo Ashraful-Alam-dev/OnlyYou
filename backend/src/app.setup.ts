@@ -4,6 +4,7 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import cookieParser from 'cookie-parser';
 import { csrfGuard, httpsOnly } from './common/csrf';
 import { ErrorFilter } from './common/error.filter';
+import { RedisIoAdapter } from './realtime/redis-io.adapter';
 
 // Everything main.ts sets on the app, kept here so tests boot the exact same app.
 export function configureApp(app: INestApplication): void {
@@ -23,5 +24,7 @@ export function configureApp(app: INestApplication): void {
   // loopback only, so rate limits count the real client IP.
   (app as NestExpressApplication).set('trust proxy', 'loopback');
   app.useGlobalFilters(new ErrorFilter());
+  // Chat sockets on the same port, fanned out across api instances through Redis.
+  app.useWebSocketAdapter(new RedisIoAdapter(app));
   app.enableShutdownHooks(); // closes the DB pool and Redis on Ctrl+C / SIGTERM
 }

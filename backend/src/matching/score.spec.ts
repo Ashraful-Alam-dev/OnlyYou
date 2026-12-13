@@ -4,7 +4,7 @@ const base: Side = {
   age: 22,
   ageMin: 20,
   ageMax: 24,
-  objective: 'long_term',
+  objectives: ['long_term'],
   hobbies: ['Football', 'coding'],
   division: 'dhaka',
   district: 'Dhaka',
@@ -32,16 +32,16 @@ describe('matchScore', () => {
     const perfect = matchScore({ seekFit: 1, selfFit: 1 }, base, base);
     expect(perfect).toBeCloseTo(1, 5);
     expect(matchScore({ seekFit: null, selfFit: null }, base, base)).toBeCloseTo(1, 5);
-    const worst = matchScore({ seekFit: -0.5, selfFit: 0 }, base, { ...base, division: 'sylhet', district: null, objective: 'casual', hobbies: [], age: 20, ageMin: 30, ageMax: 40 });
+    const worst = matchScore({ seekFit: -0.5, selfFit: 0 }, base, { ...base, division: 'sylhet', district: null, objectives: ['casual'], hobbies: [], age: 20, ageMin: 30, ageMax: 40 });
     expect(worst).toBeGreaterThanOrEqual(0);
   });
 });
 
 describe('terms', () => {
   it('objectiveMatch', () => {
-    expect(objectiveMatch('long_term', 'long_term')).toBe(1);
-    expect(objectiveMatch('blind_date', 'casual')).toBe(0.5);
-    expect(objectiveMatch('long_term', 'casual')).toBe(0);
+    expect(objectiveMatch(['long_term'], ['long_term'])).toBe(1);
+    expect(objectiveMatch(['blind_date'], ['casual'])).toBe(0.5);
+    expect(objectiveMatch(['long_term'], ['casual'])).toBe(0);
   });
 
   it('jaccard ignores case and spaces', () => {
@@ -75,12 +75,12 @@ describe('reasons', () => {
       'Both into Football',
       'Both want long term',
     ]);
-    expect(reasons(base, { ...base, district: 'Gazipur', universitySlug: 'buet', hobbies: [], objective: 'casual' })).toEqual(['Same division']);
+    expect(reasons(base, { ...base, district: 'Gazipur', universitySlug: 'buet', hobbies: [], objectives: ['casual'] })).toEqual(['Same division']);
   });
 
   it('adds shared meaningful words, skipping hobbies already named', () => {
     const r = reasons(
-      { ...base, district: null, division: null, universitySlug: null, objective: null, hobbies: [] },
+      { ...base, district: null, division: null, universitySlug: null, objectives: [], hobbies: [] },
       { ...base, district: null, division: null, universitySlug: null, hobbies: [] },
       { mySeek: 'I want a partner who loves photography and travelling.', theirSelf: 'Weekend photography, travelling with friends.' },
     );

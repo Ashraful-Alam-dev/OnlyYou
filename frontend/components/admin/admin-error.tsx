@@ -9,7 +9,7 @@ export function AdminError({ retry, what }: { retry: () => void; what: string })
     <FadeIn className="mx-auto flex max-w-md flex-col items-center gap-4 px-4 py-20 text-center">
       <div className="text-5xl">💔</div>
       <h2 className="text-xl font-semibold">We couldn&apos;t load {what}.</h2>
-      <p className="text-muted-foreground">The OnlyYou API didn&apos;t answer. Give it a moment and try again.</p>
+      <p className="text-muted-foreground">The server didn&apos;t respond.</p>
       <Button onClick={() => retry()}>Try again</Button>
     </FadeIn>
   );

@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo } from "react";
 import { ShadcnTable, type ST_ColumnDef } from "@/components/ui/shadcn-table";
 import { Badge } from "@/components/ui/badge";
-import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import type { AuditRow } from "@/lib/admin";
 import { When } from "./bits";
 import { useAdminList, type ListConfig } from "./use-admin-list";
@@ -16,107 +16,151 @@ const LIST: ListConfig = {
   filters: { action: "", actorId: "", targetId: "" },
 };
 
-const FILTERS = [
-  { name: "action", placeholder: "Action, e.g. user.suspend" },
-  { name: "actorId", placeholder: "Actor id" },
-  { name: "targetId", placeholder: "Target id" },
-] as const;
+/** The action filter matches part of the action name, so a prefix picks a whole group. */
+const KINDS = [
+  { value: "all", label: "Everything" },
+  { value: "admin.", label: "Admin actions" },
+  { value: "report.", label: "Reports" },
+  { value: "auth.", label: "Logins" },
+  { value: "system.", label: "Automatic" },
+];
 
-type FilterName = (typeof FILTERS)[number]["name"];
+const REASONS: Record<string, string> = {
+  fake_profile: "fake profile",
+  harassment: "harassment",
+  inappropriate_photo: "inappropriate photo",
+  spam: "spam",
+  underage: "underage",
+  other: "other",
+};
 
-/** JSON on one line, `{}` hidden. */
-const compact = (data: Record<string, unknown>) => (Object.keys(data).length ? JSON.stringify(data) : "");
+const str = (v: unknown) => (typeof v === "string" ? v : "");
+const num = (v: unknown) => (typeof v === "number" ? v : Number(v) || 0);
 
-/** Who did what to whom, newest first. Filters are typed text, sent 400 ms after the last key. */
+/** One plain sentence for each kind of log entry, starting with a capital. */
+function describe(r: AuditRow): string {
+  const s = sentence(r);
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
+function sentence(r: AuditRow): string {
+  const who = r.targetName ?? (r.targetType === "user" ? "a removed account" : "it");
+  const d = r.data;
+  switch (r.action) {
+    case "auth.login":
+      return "Logged in";
+    case "auth.login_failed":
+      return d.email ? `Wrong password for ${str(d.email)}` : "Wrong password";
+    case "auth.login_suspended":
+      return "Tried to log in while suspended";
+    case "auth.logout":
+      return "Logged out";
+    case "auth.logout_all":
+      return "Logged out on every device";
+    case "auth.password_reset":
+      return "Changed their password";
+    case "auth.email_verified":
+      return "Verified their email";
+    case "auth.refresh_reuse":
+      return "An old login was reused, so all their logins were ended";
+    case "report.created":
+      return `Reported ${who}${d.reason ? ` for ${REASONS[str(d.reason)] ?? str(d.reason)}` : ""}`;
+    case "report.auto_hide":
+      return `${who} was hidden after ${num(d.reporters)} reports`;
+    case "admin.user_suspend":
+      return d.days ? `Suspended ${who} for ${num(d.days)} days` : `Suspended ${who}`;
+    case "admin.user_unsuspend":
+      return `Lifted ${who}'s suspension`;
+    case "admin.user_delete":
+      return `Deleted ${who}'s account`;
+    case "admin.user_restore":
+      return `Restored ${who}'s account`;
+    case "admin.user_unhide":
+      return `Made ${who} visible again`;
+    case "admin.report_dismiss":
+      return `Dismissed a report about ${who}`;
+    case "admin.report_warn":
+      return `Warned ${who} after a report`;
+    case "admin.report_suspend":
+      return `Suspended ${who} after a report`;
+    case "admin.university_add":
+      return `Added ${who} as a university`;
+    case "admin.university_reject":
+      return "Turned down a university request";
+    case "system.suspension_lifted":
+      return `${who}'s suspension ended`;
+    case "system.user_anonymised":
+      return `${who}'s deleted account was wiped`;
+    case "seed.admin_created":
+      return "Admin account created";
+    case "seed.admin_credentials_changed":
+      return "Admin login changed";
+    default:
+      return r.action.split(".").pop()!.replace(/_/g, " ");
+  }
+}
+
+/** The admin's typed reason or note, if there is one. */
+const note = (r: AuditRow) => str(r.data.reason && r.action !== "report.created" ? r.data.reason : r.data.note);
+
+/** Who did what, newest first, in plain words. */
 export function AuditTable() {
   const list = useAdminList<AuditRow>(LIST);
   const { filters, setFilter } = list;
-  const [draft, setDraft] = useState<Record<FilterName, string>>({
-    action: filters.action,
-    actorId: filters.actorId,
-    targetId: filters.targetId,
-  });
-
-  useEffect(() => {
-    const t = setTimeout(() => {
-      for (const { name } of FILTERS) if (draft[name].trim() !== filters[name]) setFilter(name, draft[name].trim());
-    }, 400);
-    return () => clearTimeout(t);
-  }, [draft, filters, setFilter]);
 
   const columns = useMemo<ST_ColumnDef<AuditRow>[]>(
     () => [
       { accessorKey: "createdAt", header: "When", size: 130, ...sortable, Cell: ({ row }) => <When iso={row.original.createdAt} /> },
       {
         id: "actor",
-        header: "Actor",
+        header: "Who",
         size: 180,
-        accessorFn: (r) => r.actorName ?? r.actorId ?? "",
+        accessorFn: (r) => r.actorName ?? "",
         Cell: ({ row: { original: r } }) =>
-          r.actorId ? (
-            <div className="flex min-w-0 flex-col">
-              <span className="truncate">
-                {r.actorName ?? "Unknown"} {r.actorRole === "admin" && <Badge variant="secondary">admin</Badge>}
-              </span>
-              <span className="truncate font-mono text-xs text-muted-foreground">{r.actorId}</span>
-            </div>
+          r.actorId || r.actorName ? (
+            <span className="flex items-center gap-1.5 truncate">
+              {r.actorName ?? "Removed account"} {r.actorRole === "admin" && <Badge variant="secondary">Admin</Badge>}
+            </span>
           ) : (
-            <span className="text-muted-foreground">System</span>
+            <span className="text-muted-foreground">Automatic</span>
           ),
       },
       {
-        accessorKey: "action",
-        header: "Action",
-        size: 170,
-        Cell: ({ row }) => <Badge variant="outline" className="font-mono">{row.original.action}</Badge>,
+        id: "what",
+        header: "What happened",
+        size: 360,
+        accessorFn: (r) => describe(r),
+        Cell: ({ row }) => <span className="whitespace-normal">{describe(row.original)}</span>,
       },
       {
-        id: "target",
-        header: "Target",
-        size: 200,
-        accessorFn: (r) => r.targetId ?? "",
-        Cell: ({ row: { original: r } }) =>
-          r.targetId ? (
-            <div className="flex min-w-0 flex-col">
-              <span className="text-xs text-muted-foreground">{r.targetType ?? "target"}</span>
-              <span className="truncate font-mono text-xs">{r.targetId}</span>
-            </div>
-          ) : (
-            <span className="text-muted-foreground">—</span>
-          ),
+        id: "note",
+        header: "Note",
+        size: 260,
+        accessorFn: (r) => note(r),
+        Cell: ({ row }) => {
+          const n = note(row.original);
+          return n ? <span className="line-clamp-2 whitespace-normal text-muted-foreground">{n}</span> : <span className="text-muted-foreground">—</span>;
+        },
       },
-      {
-        id: "data",
-        header: "Data",
-        size: 320,
-        accessorFn: (r) => compact(r.data),
-        Cell: ({ row: { original: r } }) => (
-          <code className="line-clamp-2 font-mono text-xs break-all whitespace-normal text-muted-foreground" title={JSON.stringify(r.data, null, 2)}>
-            {compact(r.data) || "—"}
-          </code>
-        ),
-      },
-      { accessorKey: "ip", header: "IP", size: 120, Cell: ({ row }) => <span className="font-mono text-xs">{row.original.ip ?? "—"}</span> },
     ],
     [],
   );
 
   const table = useAdminTable(list, columns, {
-    empty: "Nothing logged for these filters.",
+    empty: "Nothing here yet.",
     renderTopToolbarCustomActions: () => (
-      <div className="flex flex-wrap items-center gap-2">
-        {FILTERS.map((f) => (
-          <Input
-            key={f.name}
-            type="search"
-            value={draft[f.name]}
-            placeholder={f.placeholder}
-            aria-label={f.placeholder}
-            className="h-8 w-48"
-            onChange={(e) => setDraft((d) => ({ ...d, [f.name]: e.target.value }))}
-          />
-        ))}
-      </div>
+      <Select value={filters.action || "all"} onValueChange={(v) => setFilter("action", !v || v === "all" ? "" : v)}>
+        <SelectTrigger className="h-8 w-44" aria-label="Show">
+          <SelectValue>{(v: string) => KINDS.find((k) => k.value === v)?.label ?? "Everything"}</SelectValue>
+        </SelectTrigger>
+        <SelectContent>
+          {KINDS.map((k) => (
+            <SelectItem key={k.value} value={k.value}>
+              {k.label}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
     ),
   });
 

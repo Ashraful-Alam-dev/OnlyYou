@@ -7,8 +7,8 @@ export default function StatusError({ retry }: { error: unknown; retry: () => vo
   return (
     <FadeIn className="mx-auto flex max-w-md flex-col items-center gap-4 px-4 py-20 text-center">
       <div className="text-5xl">💔</div>
-      <h2 className="text-xl font-semibold">We couldn&apos;t reach the OnlyYou API.</h2>
-      <p className="text-muted-foreground">Is the API running on port 4100? Start it with npm run start:dev.</p>
+      <h2 className="text-xl font-semibold">Can&apos;t reach the API.</h2>
+      <p className="text-muted-foreground">Is it running on port 4100? Try npm run start:dev.</p>
       <Button onClick={() => retry()}>Try again</Button>
     </FadeIn>
   );

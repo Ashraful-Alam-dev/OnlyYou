@@ -1,10 +1,9 @@
-import Link from "next/link";
 import { HeartHandshakeIcon, MapPinIcon, MessageCircleHeartIcon, ShieldCheckIcon, SparklesIcon } from "lucide-react";
+import { HeroActions } from "@/components/brand/hero-actions";
 import { FloatingHearts } from "@/components/brand/floating-hearts";
 import { RingDemo } from "@/components/brand/ring-demo";
 import { FadeIn, Stagger, StaggerItem } from "@/components/motion/fade-in";
 import { Badge } from "@/components/ui/badge";
-import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 
 const FEATURES = [
@@ -30,8 +29,8 @@ const FEATURES = [
   },
   {
     icon: MessageCircleHeartIcon,
-    title: "Real-time chat",
-    text: "Chat opens when it's mutual. Icebreakers included, because 'hi' is not a personality.",
+    title: "Match, then reach out",
+    text: "When it's mutual, you both see each other's phone, email and socials. In-app chat is coming soon.",
   },
 ];
 
@@ -51,14 +50,7 @@ export default function Home() {
             OnlyYou is the dating app for university students across Bangladesh. Long term, casual or a blind
             date at the campus canteen: pick your vibe, fill your rizz ring, and let Cupid do the maths.
           </p>
-          <div className="flex flex-wrap gap-3">
-            <Link href="/signup" className={buttonVariants({ size: "lg" })}>
-              Sign up with your university email ✨
-            </Link>
-            <Link href="/status" className={buttonVariants({ size: "lg", variant: "outline" })}>
-              Check system status
-            </Link>
-          </div>
+          <HeroActions />
         </FadeIn>
         <FadeIn delay={0.15} className="relative flex justify-center">
           <Card className="w-full max-w-sm">

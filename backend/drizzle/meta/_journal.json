@@ -36,6 +36,20 @@
       "when": 1796981171379,
       "tag": "0004_contacts",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796985998085,
+      "tag": "0005_objectives",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796986009660,
+      "tag": "0006_objectives_drop_single",
+      "breakpoints": true
     }
   ]
 }

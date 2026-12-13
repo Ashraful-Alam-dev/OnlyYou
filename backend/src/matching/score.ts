@@ -6,7 +6,7 @@ export type Side = {
   age: number;
   ageMin: number;
   ageMax: number;
-  objective: Objective | null;
+  objectives: Objective[];
   hobbies: string[];
   division: Division | null;
   district: string | null;
@@ -27,7 +27,7 @@ export const WEIGHTS = { seekFit: 0.3, selfFit: 0.2, location: 0.2, objective: 0
 export function matchScore(sims: Sims, me: Side, them: Side): number {
   const rest =
     WEIGHTS.location * locationFit(me, them) +
-    WEIGHTS.objective * objectiveMatch(me.objective, them.objective) +
+    WEIGHTS.objective * objectiveMatch(me.objectives, them.objectives) +
     WEIGHTS.hobbies * jaccard(me.hobbies, them.hobbies) +
     WEIGHTS.age * ageFit(me, them);
   if (sims.seekFit === null || sims.selfFit === null) {
@@ -41,11 +41,11 @@ export function compatPercent(score: number): number {
   return Math.round(100 * clamp01((score - 0.2) / 0.6));
 }
 
-/** 1 same objective, 0.5 when one side is a blind date, 0 otherwise. */
-export function objectiveMatch(a: Objective | null, b: Objective | null): number {
-  if (!a || !b) return 0.5;
-  if (a === b) return 1;
-  return a === 'blind_date' || b === 'blind_date' ? 0.5 : 0;
+/** 1 a shared objective; 0.5 when either side picked none or is up for a blind date; 0 otherwise. */
+export function objectiveMatch(a: readonly Objective[], b: readonly Objective[]): number {
+  if (!a.length || !b.length) return 0.5;
+  if (a.some((o) => b.includes(o))) return 1;
+  return a.includes('blind_date') || b.includes('blind_date') ? 0.5 : 0;
 }
 
 /** Shared hobbies over all hobbies, case and spacing ignored. */
@@ -132,7 +132,8 @@ export function reasons(
   }
   const hobbies = sharedHobbies(me.hobbies, them.hobbies);
   if (hobbies.length) out.push(`Both into ${hobbies.slice(0, 2).join(' & ')}`);
-  if (me.objective && me.objective === them.objective) out.push(OBJECTIVE_REASON[me.objective]);
+  const sharedObjective = me.objectives.find((o) => them.objectives.includes(o));
+  if (sharedObjective) out.push(OBJECTIVE_REASON[sharedObjective]);
   if (texts && out.length < 4) {
     const w = overlapWords(texts.mySeek, texts.theirSelf, hobbies);
     if (w.length) out.push(`You both mention ${w.join(', ')}`);

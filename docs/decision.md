@@ -218,3 +218,14 @@ Status is **Accepted** (you approved) or **Proposed** (waiting for your yes). On
   - anonymise accounts deleted 30+ days ago at 03:30. The user row stays for reports and the audit log; email becomes `deleted+<id>@onlyyou.invalid`, personal fields are cleared, photos are removed from Cloudinary, shots, notifications and sessions are deleted, and matches are closed.
 **Revisit when:** chat ships (bring back `feature/chat-later`, message reports, icebreakers and the unblur question), or people ask to hide contacts from matches.
 
+## D-030: "Looking for" is optional and multi-select; "Interested in" needs one (2026-12-11) · Proposed
+**Context:** The user asked that "Looking for" allow zero, one, two or three choices and not be required, and that "Interested in" need at least one.
+**Decisions (user):** `profiles.objectives` is a list of 0–3 (it replaces the single `objective`; old values were copied over). "Interested in" must have at least one choice to save. Login lands on Discover. System status is linked only from the admin tabs.
+**Decisions (proposed):**
+- **Discover tabs:** a person shows in every tab they picked. Someone who picked nothing shows in Long term and Casual, not in Blind date (that tab needs the blur they never chose).
+- **Blind date blur:** anyone who picked blind date has blurred photos everywhere, even in the other tabs, so a clear photo never leaks.
+- **Best match:** compatible when the lists share a choice, either side picked none, or either side picked blind date. Score: shared choice 1, open or blind date 0.5, otherwise 0.
+- **Profile ring:** "Looking for" no longer earns points; its 8 points moved to "Interested in" (now 15).
+- **Discover gate:** the "Almost there" card names each missing item (gender, interested in, photo, 60%) with a link to fix it.
+**Revisit when:** people ask to hide blind-date blur outside the blind date tab.
+

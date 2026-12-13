@@ -1,5 +1,6 @@
 "use client";
 
+import { MessageCircle } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { motion, useReducedMotion } from "motion/react";
@@ -11,7 +12,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/lib/client-api";
 import type { ProfileView } from "@/lib/discover";
 
-export type MatchInfo = { id: string; name: string; photo: string | null; blurred: boolean };
+/** `id` is the other person; `matchId` opens the chat (missing only for an older match row). */
+export type MatchInfo = { id: string; name: string; photo: string | null; blurred: boolean; matchId?: string | null };
 
 const COLORS = ["#f43f5e", "#ec4899", "#f59e0b", "#a855f7", "#22c55e", "#3b82f6"];
 
@@ -69,14 +71,14 @@ function MatchContacts({ id, first }: { id: string; first: string }) {
     );
   }
   if (state === "error") {
-    return <p className="text-sm text-muted-foreground">Their contact details are on {first}&apos;s profile.</p>;
+    return <p className="text-sm text-muted-foreground">See {first}&apos;s profile for contact details.</p>;
   }
   if (!hasContacts(state.contacts)) {
-    return <p className="text-sm text-muted-foreground">{first} hasn&apos;t added contact details yet. Check their profile later.</p>;
+    return <p className="text-sm text-muted-foreground">{first} has no contact details yet.</p>;
   }
   return (
     <div className="space-y-2 text-left">
-      <p className="text-center text-sm font-medium">Here&apos;s how to reach {first}</p>
+      <p className="text-center text-sm font-medium">Reach {first}</p>
       <ContactLinks contacts={state.contacts} className="sm:grid-cols-1" />
     </div>
   );
@@ -87,7 +89,7 @@ export function MatchDialog({ match, onClose }: { match: MatchInfo | null; onClo
   return (
     <Dialog open={match !== null} onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="overflow-visible text-center sm:max-w-sm">
-        {match && <Confetti key={match.id} />}
+        {match && <Confetti key={`confetti-${match.id}`} />}
         <DialogHeader className="items-center">
           <motion.div
             initial={{ scale: 0.4, rotate: -12 }}
@@ -98,7 +100,7 @@ export function MatchDialog({ match, onClose }: { match: MatchInfo | null; onClo
             💘
           </motion.div>
           <DialogTitle className="text-2xl">It&apos;s a match!</DialogTitle>
-          <DialogDescription>You and {match?.name} both shot your shot. Cupid is taking a bow.</DialogDescription>
+          <DialogDescription>You and {match?.name} both shot your shot.</DialogDescription>
         </DialogHeader>
         {match?.photo && (
           <Image
@@ -110,13 +112,17 @@ export function MatchDialog({ match, onClose }: { match: MatchInfo | null; onClo
             className={`mx-auto size-28 rounded-full object-cover ring-4 ring-primary/30 ${match.blurred ? "blur-sm" : ""}`}
           />
         )}
-        {match && <MatchContacts key={match.id} id={match.id} first={match.name.split(" ")[0]} />}
+        {match && <MatchContacts key={`contacts-${match.id}`} id={match.id} first={match.name.split(" ")[0]} />}
+        {match?.matchId && (
+          <Link href={`/chats/${match.matchId}`} onClick={onClose} className={buttonVariants({ className: "w-full" })}>
+            <MessageCircle /> Send {match.name.split(" ")[0]} a message
+          </Link>
+        )}
         {match && (
           <Link href={`/u/${match.id}`} onClick={onClose} className={buttonVariants({ variant: "outline", className: "w-full" })}>
             See {match.name.split(" ")[0]}&apos;s profile
           </Link>
         )}
-        <p className="text-xs text-muted-foreground">Chat coming soon 💬</p>
       </DialogContent>
     </Dialog>
   );

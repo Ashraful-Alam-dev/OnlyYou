@@ -62,7 +62,7 @@ export function CvAutofill({ profile, onApplied }: { profile: MyProfile; onAppli
           if (stop) return;
           if (r.status === "done") return review(r);
           if (r.status === "failed") {
-            toast.error(r.error ?? "We could not read that PDF.");
+            toast.error(r.error ?? "Couldn't read that PDF.");
             return setStage({ step: "idle" });
           }
           setStage((s) => (s.step === "reading" ? { ...s, method: r.method } : s));
@@ -72,7 +72,7 @@ export function CvAutofill({ profile, onApplied }: { profile: MyProfile; onAppli
           return setStage({ step: "idle" });
         }
         if (Date.now() - started > 120_000) {
-          toast.error("Reading is taking too long. Please try again in a few minutes.");
+          toast.error("Taking too long. Try again later.");
           return setStage({ step: "idle" });
         }
       }
@@ -94,8 +94,8 @@ export function CvAutofill({ profile, onApplied }: { profile: MyProfile; onAppli
 
   async function pick(file: File | undefined) {
     if (!file) return;
-    if (file.type !== "application/pdf") return toast.error("Please choose a PDF.");
-    if (file.size > MAX_BYTES) return toast.error("That PDF is over 5 MB. Try a smaller one.");
+    if (file.type !== "application/pdf") return toast.error("Choose a PDF file.");
+    if (file.size > MAX_BYTES) return toast.error("PDF is over 5 MB.");
     setStage({ step: "uploading", name: file.name, progress: 0 });
     try {
       const signed = await api<Signed>("/uploads/sign", { method: "POST", body: { kind: "pdf" } });
@@ -125,7 +125,7 @@ export function CvAutofill({ profile, onApplied }: { profile: MyProfile; onAppli
         patch = { ...patch, photos: p.photos, completion: p.completion };
       }
       onApplied(patch);
-      toast.success("Filled in from your CV ✨ Check it over below.");
+      toast.success("Filled in from your CV.");
       setStage({ step: "idle" });
     } catch (err) {
       toast.error(errorText(err));
@@ -149,7 +149,7 @@ export function CvAutofill({ profile, onApplied }: { profile: MyProfile; onAppli
           <SparklesIcon className="size-4 text-primary" /> Autofill from your CV
         </CardTitle>
         <CardDescription>
-          Upload a PDF (up to 5 MB, scans work too). We suggest; you choose what to keep. The PDF stays private.
+          Upload a PDF up to 5 MB. You pick what to keep; it stays private.
         </CardDescription>
       </CardHeader>
 
@@ -176,7 +176,7 @@ export function CvAutofill({ profile, onApplied }: { profile: MyProfile; onAppli
               <Spinner />
               <span>
                 {stage.method === "ocr"
-                  ? "It's a scan, so we're reading it page by page. Up to a minute…"
+                  ? "Reading a scan. Up to a minute…"
                   : `Reading ${stage.name}…`}
               </span>
             </CardContent>
@@ -232,7 +232,7 @@ function Review({
       <CardContent className="space-y-3">
         <p className="text-sm text-muted-foreground">
           {nothing
-            ? "We read it, but found nothing new for your profile. Is it a CV?"
+            ? "Nothing new found. Is it a CV?"
             : `Read ${result.pagesRead} page${result.pagesRead === 1 ? "" : "s"}${result.method === "ocr" ? " from a scan" : ""}. Tick what to keep.`}
         </p>
         <ul className="divide-y rounded-lg border">

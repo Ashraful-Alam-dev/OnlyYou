@@ -18,11 +18,11 @@ export function useShoot() {
     try {
       const res = await api<ShotResult>(`/interests/${t.id}`, { method: "POST" });
       if (res.matched) {
-        setMatch(t);
+        setMatch({ ...t, matchId: res.matchId });
       } else {
         const first = t.name.split(" ")[0];
-        toast.success(`Shot sent to ${first} 💘`, {
-          description: res.shotsLeft <= 5 ? `${res.shotsLeft} shots left today.` : "If it's mutual, you'll both know.",
+        toast.success(`Shot sent to ${first}.`, {
+          description: res.shotsLeft <= 5 ? `${res.shotsLeft} shots left today.` : "If it's mutual, you'll match.",
         });
       }
       return true;

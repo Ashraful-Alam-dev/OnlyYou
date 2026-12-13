@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import Redis from 'ioredis';
+import { closeRedis } from './close';
 
 /**
  * One Redis connection per process for cache, rate limits, counters and presence.
@@ -28,6 +29,9 @@ export class RedisService implements OnApplicationShutdown {
       enableOfflineQueue: false,
       maxRetriesPerRequest: 1,
       connectTimeout: 5000,
+      // TCP keep-alive: an idle connection isn't silently dropped by a NAT / the provider, which
+      // would make the next commands fail ("Stream isn't writeable") until ioredis reconnects.
+      keepAlive: 10_000,
     });
     this.client.on('error', (err) => this.logger.warn(err.message));
   }
@@ -84,8 +88,8 @@ export class RedisService implements OnApplicationShutdown {
     }
   }
 
-  onApplicationShutdown() {
-    this.client.disconnect();
+  async onApplicationShutdown() {
+    await closeRedis(this.client);
   }
 }
 

@@ -23,11 +23,13 @@ export type Card = {
   department: string | null;
   division: string | null;
   district: string | null;
-  objective: string | null;
+  objectives: string[];
   hobbies: string[];
   bio: string | null;
   photoMode: PhotoMode;
   photo: string;
+  /** how many photos they have (the card shows the first) */
+  photoCount: number;
   /** I already shot my shot at them */
   shot: boolean;
   /** they shot at me (D-025) */
@@ -38,6 +40,19 @@ export type DiscoverPage = { items: Card[]; nextCursor: string | null; nearYou: 
 
 /** Discover list and best match only show profiles at least this full. */
 export const MIN_COMPLETION = 60;
+
+/** Blind-date photos stay blurred: anyone who picked blind date, everywhere (D-018, D-030). */
+export const isBlind = (objectives: readonly string[]) => objectives.includes('blind_date');
+
+/**
+ * Who shows in an objective tab (D-030): everyone who picked it; people who picked nothing are open
+ * to long term and casual, but not to blind date (that tab needs the blur they never chose).
+ */
+const inTab = (o: Objective) =>
+  sql`(${o}::objective = ANY(p.objectives) OR (cardinality(p.objectives) = 0 AND ${o}::objective <> 'blind_date'))`;
+
+/** One thing a profile still needs before discover and best match open; `section` is its /me/edit anchor. */
+export type Missing = { field: 'gender' | 'interestedIn' | 'photo' | 'completion'; section: string; message: string };
 const FIRST_PAGE_TTL = 60;
 const NEAR_YOU_LIMIT = 10;
 
@@ -51,10 +66,11 @@ export type Row = {
   department: string | null;
   division: string | null;
   district: string | null;
-  objective: string | null;
+  objectives: string[];
   hobbies: string[];
   bio: string | null;
   public_id: string;
+  photo_count?: string | number;
   created_at: string;
   shot: boolean;
   admirer: boolean;
@@ -72,10 +88,19 @@ export class DiscoverService {
   async viewer(userId: string): Promise<Profile> {
     const [me] = await this.db.select().from(profiles).where(eq(profiles.userId, userId));
     if (!me) throw new NotFoundException('Profile not found.');
-    if (!me.gender || me.interestedIn.length === 0 || me.completion < MIN_COMPLETION) {
+    const hasPhoto = (await this.db.execute(sql`SELECT 1 FROM photos WHERE user_id = ${userId}::uuid AND position = 0`)).rows.length > 0;
+    const missing: Missing[] = [];
+    if (!me.gender) missing.push({ field: 'gender', section: 'identity', message: "You haven't picked your gender." });
+    if (me.interestedIn.length === 0) missing.push({ field: 'interestedIn', section: 'wants', message: "You haven't chosen who you're interested in." });
+    if (!hasPhoto) missing.push({ field: 'photo', section: 'photos', message: "You don't have a profile photo yet." });
+    if (me.completion < MIN_COMPLETION) {
+      missing.push({ field: 'completion', section: 'about', message: `Your profile is ${me.completion}% complete. It needs ${MIN_COMPLETION}%.` });
+    }
+    if (missing.length) {
       throw new UnprocessableEntityException({
-        message: `Fill your profile to ${MIN_COMPLETION}% (with your gender, who you're into and a profile photo) to start discovering.`,
+        message: missing.map((m) => m.message).join(' '),
         code: 'profile_incomplete',
+        missing,
       });
     }
     return me;
@@ -83,7 +108,7 @@ export class DiscoverService {
 
   async page(userId: string, opts: { objective?: string; cursor?: string; limit?: number; near?: string }): Promise<DiscoverPage> {
     const me = await this.viewer(userId);
-    const objective = (opts.objective ?? me.objective ?? 'long_term') as Objective;
+    const objective = (opts.objective ?? me.objectives[0] ?? 'long_term') as Objective;
     if (!objectiveEnum.enumValues.includes(objective)) throw new BadRequestException('Unknown objective.');
     if (opts.near !== undefined && !NEAR_VALUES.includes(opts.near as Near)) throw new BadRequestException('Unknown near filter.');
     const cursor = decodeCursor(opts.cursor);
@@ -123,7 +148,8 @@ export class DiscoverService {
     const today = dhakaToday();
     const res = await this.db.execute<Row>(sql`
       SELECT p.user_id, p.name, p.dob, p.gender, uni.short_name AS uni, p.department, p.division, p.district,
-             p.objective, p.hobbies, p.bio, up.public_id, p.created_at::text AS created_at,
+             p.objectives::text[] AS objectives, p.hobbies, p.bio, up.public_id, p.created_at::text AS created_at,
+             (SELECT count(*) FROM photos x WHERE x.user_id = p.user_id) AS photo_count,
              EXISTS (SELECT 1 FROM interests i WHERE i.from_id = ${me.userId} AND i.to_id = p.user_id) AS shot,
              EXISTS (SELECT 1 FROM interests i WHERE i.from_id = p.user_id AND i.to_id = ${me.userId}) AS admirer
       FROM profiles p
@@ -131,7 +157,7 @@ export class DiscoverService {
       JOIN photos ph ON ph.user_id = p.user_id AND ph.position = 0
       JOIN uploads up ON up.id = ph.upload_id
       LEFT JOIN universities uni ON uni.slug = p.university_slug
-      WHERE p.objective = ${objective}
+      WHERE ${inTab(objective)}
         AND ${listableFor(me, today)}
         ${extra ? sql`AND ${extra}` : sql``}
         ${cursor ? sql`AND (p.created_at, p.user_id) < (${cursor.c}::timestamptz, ${cursor.i}::uuid)` : sql``}
@@ -144,10 +170,10 @@ export class DiscoverService {
   /** Rows → cards with signed (blurred for blind dates) thumbnails. */
   async cards(rows: Row[]): Promise<Card[]> {
     const today = dhakaToday();
-    const clear = await this.profiles.signedUrls(rows.filter((r) => r.objective !== 'blind_date').map((r) => r.public_id), 'clear');
-    const blurred = await this.profiles.signedUrls(rows.filter((r) => r.objective === 'blind_date').map((r) => r.public_id), 'blurred');
+    const clear = await this.profiles.signedUrls(rows.filter((r) => !isBlind(r.objectives)).map((r) => r.public_id), 'clear');
+    const blurred = await this.profiles.signedUrls(rows.filter((r) => isBlind(r.objectives)).map((r) => r.public_id), 'blurred');
     return rows.map((r) => {
-      const mode: PhotoMode = r.objective === 'blind_date' ? 'blurred' : 'clear';
+      const mode: PhotoMode = isBlind(r.objectives) ? 'blurred' : 'clear';
       return {
         id: r.user_id,
         name: r.name,
@@ -157,11 +183,12 @@ export class DiscoverService {
         department: r.department,
         division: r.division,
         district: r.district,
-        objective: r.objective,
+        objectives: r.objectives,
         hobbies: r.hobbies.slice(0, 3),
         bio: r.bio && r.bio.length > 140 ? `${r.bio.slice(0, 137)}…` : r.bio,
         photoMode: mode,
         photo: (mode === 'blurred' ? blurred : clear).get(r.public_id)!.thumb,
+        photoCount: Number(r.photo_count ?? 1),
         shot: r.shot,
         admirer: r.admirer,
       };

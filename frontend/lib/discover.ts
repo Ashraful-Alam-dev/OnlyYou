@@ -13,11 +13,13 @@ export type Card = {
   department: string | null;
   division: string | null;
   district: string | null;
-  objective: Objective | null;
+  objectives: Objective[];
   hobbies: string[];
   bio: string | null;
   photoMode: PhotoMode;
   photo: string;
+  /** how many photos they have; the card shows the first */
+  photoCount: number;
   shot: boolean;
   admirer: boolean;
 };
@@ -42,6 +44,8 @@ export type Relation = "self" | "match" | "admirer" | "stranger";
 export type ProfileView = {
   relation: Relation;
   shot: boolean;
+  /** set for an active match: opens /chats/[matchId] */
+  matchId?: string | null;
   profile: {
     id: string;
     name: string;
@@ -57,7 +61,7 @@ export type ProfileView = {
     bio: string | null;
     hobbies: string[];
     lifeThoughts: string | null;
-    objective: Objective | null;
+    objectives: Objective[];
     partnerPreferences: string | null;
     phone?: string;
     email?: string;

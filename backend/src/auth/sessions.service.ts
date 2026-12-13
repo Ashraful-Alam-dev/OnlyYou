@@ -1,4 +1,4 @@
-import { ConflictException, ForbiddenException, Inject, Injectable, Logger, UnauthorizedException } from '@nestjs/common';
+import { ConflictException, ForbiddenException, Inject, Injectable, Logger, Optional, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { and, eq, gt, isNull } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
@@ -6,6 +6,7 @@ import { AuditService } from '../audit/audit.module';
 import type { Db } from '../db/client';
 import { DB } from '../db/database.module';
 import { refreshTokens, User, users } from '../db/schema';
+import { RealtimeService } from '../realtime/realtime.service';
 import { RedisService } from '../redis/redis.module';
 import { isSuspended, revokedSidKey } from './guards';
 import { newRefreshToken, Role, sha256, signAccessToken } from './tokens';
@@ -38,6 +39,8 @@ export class SessionsService {
     private readonly redis: RedisService,
     private readonly audit: AuditService,
     config: ConfigService,
+    // Absent in the worker (no sockets there).
+    @Optional() private readonly realtime?: RealtimeService,
   ) {
     this.accessSeconds = config.getOrThrow<number>('ACCESS_TOKEN_TTL_SECONDS');
     this.refreshDays = config.getOrThrow<number>('REFRESH_TOKEN_TTL_DAYS');
@@ -193,6 +196,8 @@ export class SessionsService {
     const multi = redis.multi();
     for (const id of familyIds) multi.set(revokedSidKey(id), '1', 'EX', this.accessSeconds);
     await multi.exec();
+    // Open chat sockets of those sessions close now, not when they next reconnect.
+    this.realtime?.disconnectSessions(familyIds);
   }
 
   private access(userId: string, role: Role, familyId: string): Promise<string> {

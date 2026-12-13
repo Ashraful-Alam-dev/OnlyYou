@@ -24,7 +24,7 @@ export function RingDemo() {
           setPicked(key);
           const g = SAMPLE.find((s) => s.key === key)!;
           toast(`${g.label}: ${g.score}/${g.max}`, {
-            description: g.score < g.max ? "Tap to finish this part (coming in C2)." : "Done. Look at you go! 💅",
+            description: g.score < g.max ? "Tap to finish this part." : "Done.",
           });
         }}
       />

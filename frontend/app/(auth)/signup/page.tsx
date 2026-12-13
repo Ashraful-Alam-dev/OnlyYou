@@ -8,11 +8,11 @@ export const metadata: Metadata = { title: "Sign up" };
 export default function SignupPage() {
   return (
     <AuthCard
-      title="Join OnlyYou 💘"
-      description="Use your university email. We'll send a 6-digit code to prove you're a real student."
+      title="Join OnlyYou"
+      description="Sign up with your university email. We'll send a 6-digit code."
       footer={
         <>
-          Already shooting shots?{" "}
+          Have an account?{" "}
           <Link href="/login" className="font-medium text-primary underline-offset-4 hover:underline">
             Log in
           </Link>

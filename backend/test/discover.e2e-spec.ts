@@ -38,7 +38,7 @@ async function makeMany(count: number, o: Opts = {}): Promise<U[]> {
       dob: dobForAge(22),
       gender: 'woman' as const,
       interestedIn: ['man' as const],
-      objective: 'long_term' as const,
+      objectives: ['long_term' as const],
       universitySlug: 'du',
       department: 'CSE',
       division: 'dhaka' as const,
@@ -97,7 +97,7 @@ describe('discover filters', () => {
       make({ photo: false }),
       make({ pausedAt: new Date() }),
       make({ hiddenAt: new Date() }),
-      make({ objective: 'casual' }),
+      make({ objectives: ['casual'] }),
     ]);
     const list = await ids(me);
     expect(list).toEqual([ok.id]);

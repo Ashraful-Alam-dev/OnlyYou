@@ -32,13 +32,13 @@ export function RequestUniversity({ email }: { email: string }) {
   if (done) {
     return (
       <p className="mt-2 rounded-lg bg-primary/5 p-3 text-sm">
-        Request sent. We&apos;ll email <b>{email}</b> when your university joins. 🎓
+        Request sent. We&apos;ll email <b>{email}</b> when your university joins.
       </p>
     );
   }
   return (
     <div className="mt-2 space-y-2 rounded-lg border border-dashed p-3">
-      <p className="text-sm font-medium">Is your university missing? Tell us its name:</p>
+      <p className="text-sm font-medium">University missing? Tell us its name:</p>
       <div className="flex gap-2">
         <Input
           aria-label="University name"

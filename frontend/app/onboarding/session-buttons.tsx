@@ -21,7 +21,7 @@ export function SessionButtons() {
         toast.success(`Logged out of ${res.sessionsEnded} ${res.sessionsEnded === 1 ? "device" : "devices"}.`);
       } else {
         await api("/auth/logout", { method: "POST" });
-        toast.success("Logged out. Come back soon! 👋");
+        toast.success("Logged out.");
       }
       router.replace("/login");
       router.refresh();

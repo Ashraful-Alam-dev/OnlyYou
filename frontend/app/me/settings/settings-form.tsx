@@ -64,7 +64,7 @@ export function SettingsForm({
       {note && <p className="text-xs text-muted-foreground">{note}</p>}
       <RadioGroup
         value={settings[key]}
-        onValueChange={(v) => change(key, v as Visibility, `${title} is now visible to: ${VISIBILITY_LABELS[v as Visibility].label.toLowerCase()}.`)}
+        onValueChange={(v) => change(key, v as Visibility, `${title}: ${VISIBILITY_LABELS[v as Visibility].label.toLowerCase()}.`)}
         disabled={saving !== null}
         className="grid gap-2 sm:grid-cols-3"
         aria-label={title}
@@ -75,7 +75,7 @@ export function SettingsForm({
             value={v}
             checked={settings[key] === v}
             label={VISIBILITY_LABELS[v].label}
-            hint={key !== "areaVisibility" && v === "only_me" ? "Nobody besides my matches" : VISIBILITY_LABELS[v].hint}
+            hint={key !== "areaVisibility" && v === "only_me" ? "Only my matches" : VISIBILITY_LABELS[v].hint}
           />
         ))}
       </RadioGroup>
@@ -97,20 +97,20 @@ export function SettingsForm({
       <Card>
         <CardHeader>
           <CardTitle>Who sees what</CardTitle>
-          <CardDescription>Your name, age, university, division and district are always shown. These are not.</CardDescription>
+          <CardDescription>Name, age, university and location are always shown.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-6">
           <p className="rounded-lg bg-muted/60 p-3 text-sm">
-            💘 Phone, email and social handles: <span className="font-medium">your matches always see these. This decides who else can.</span>
+            Matches always see your contact details. <span className="font-medium">Choose who else can.</span>
           </p>
-          {visRow("phoneVisibility", "Phone", phone ? undefined : "You haven't added a phone number yet.")}
+          {visRow("phoneVisibility", "Phone", phone ? undefined : "No phone added yet.")}
           {visRow("emailVisibility", "Email")}
           {visRow(
             "socialVisibility",
             "Social handles",
-            hasSocial ? "WhatsApp, Instagram, Telegram and Snapchat." : "You haven't added WhatsApp, Instagram, Telegram or Snapchat yet.",
+            hasSocial ? "WhatsApp, Instagram, Telegram and Snapchat." : "No social handles added yet.",
           )}
-          {visRow("areaVisibility", "Area", area ? `"${area}"` : "You haven't added an area yet.")}
+          {visRow("areaVisibility", "Area", area ? `"${area}"` : "No area added yet.")}
         </CardContent>
       </Card>
 
@@ -119,14 +119,14 @@ export function SettingsForm({
           <CardTitle className="flex items-center gap-2">
             <GhostIcon className="size-5" /> Ghost mode
           </CardTitle>
-          <CardDescription>Exam season? Pause your profile: you disappear from lists and search. Your matches and chats stay.</CardDescription>
+          <CardDescription>Hide from lists and search. Matches stay.</CardDescription>
         </CardHeader>
         <CardContent>
           <label className="flex cursor-pointer items-center justify-between gap-4 rounded-lg border p-3">
             <span className="text-sm">
-              <span className="block font-medium">{settings.paused ? "Paused: you're invisible 👻" : "Visible"}</span>
+              <span className="block font-medium">{settings.paused ? "Paused" : "Visible"}</span>
               <span className="block text-xs text-muted-foreground">
-                {settings.paused ? "Only your matches can open your profile." : "Verified students can find you."}
+                {settings.paused ? "Only matches can see your profile." : "Verified students can find you."}
               </span>
             </span>
             <span className="flex items-center gap-2">
@@ -134,7 +134,7 @@ export function SettingsForm({
               <Switch
                 checked={settings.paused}
                 disabled={saving !== null}
-                onCheckedChange={(v) => change("paused", v, v ? "Ghost mode on. Good luck with exams! 📚" : "You're back! Cupid missed you. 💘")}
+                onCheckedChange={(v) => change("paused", v, v ? "Ghost mode on." : "Ghost mode off.")}
               />
             </span>
           </label>
@@ -146,7 +146,7 @@ export function SettingsForm({
           <CardTitle className="flex items-center gap-2">
             Hide my campus {saving === "hideCampus" && <Spinner className="size-3.5" />}
           </CardTitle>
-          <CardDescription>Avoid awkward lab partners. Works both ways: they won&apos;t see you, and you won&apos;t see them.</CardDescription>
+          <CardDescription>Hide from your campus. Works both ways.</CardDescription>
         </CardHeader>
         <CardContent>
           <RadioGroup

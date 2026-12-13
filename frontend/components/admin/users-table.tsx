@@ -110,7 +110,7 @@ export function UsersTable() {
   );
 
   const table = useAdminTable(list, columns, {
-    empty: "No one matches. Try another search. 🔍",
+    empty: "No matching users.",
     enableRowActions: true,
     positionActionsColumn: "last",
     renderRowActions: ({ row: { original: u } }) => {
@@ -128,7 +128,7 @@ export function UsersTable() {
             </Button>
           )}
           {u.status === "suspended" && (
-            <Button size="xs" variant="outline" disabled={running} onClick={() => quick(u, "unsuspend", `${u.name}'s suspension is lifted.`)}>
+            <Button size="xs" variant="outline" disabled={running} onClick={() => quick(u, "unsuspend", `${u.name} unsuspended.`)}>
               {running ? <Spinner /> : <Undo2 />} Lift
             </Button>
           )}
@@ -138,7 +138,7 @@ export function UsersTable() {
             </Button>
           )}
           {u.status === "deleted" && (
-            <Button size="xs" variant="outline" disabled={running} onClick={() => quick(u, "restore", `${u.name} is back. Welcome home!`)}>
+            <Button size="xs" variant="outline" disabled={running} onClick={() => quick(u, "restore", `${u.name} restored.`)}>
               {running ? <Spinner /> : <RotateCcw />} Restore
             </Button>
           )}
@@ -184,12 +184,12 @@ export function UsersTable() {
         open={dialog?.kind === "suspend"}
         onOpenChange={(o) => !o && setDialog(null)}
         title={`Suspend ${target?.name ?? ""}?`}
-        description="They are signed out right away and can't use OnlyYou until the suspension ends."
+        description="They're signed out and blocked until it ends."
         confirmLabel="Suspend"
         destructive
-        reason={{ label: "Reason", placeholder: "e.g. Repeated harassment reports", hint: "Shown to them when they try to sign in." }}
+        reason={{ label: "Reason", placeholder: "e.g. Repeated harassment reports", hint: "Shown to them at sign-in." }}
         onConfirm={(reason) =>
-          act(target!, "suspend", { reason, days: days ? Number(days) : null }, `${target!.name} is suspended.`)
+          act(target!, "suspend", { reason, days: days ? Number(days) : null }, `${target!.name} suspended.`)
         }
       >
         <Field>
@@ -209,11 +209,11 @@ export function UsersTable() {
         open={dialog?.kind === "delete"}
         onOpenChange={(o) => !o && setDialog(null)}
         title={`Delete ${target?.name ?? ""}?`}
-        description="A soft delete: the profile disappears at once and can be restored for 30 days."
+        description="Hidden at once. Restorable for 30 days."
         confirmLabel="Delete"
         destructive
         reason={{ label: "Reason", placeholder: "e.g. Fake profile" }}
-        onConfirm={(reason) => act(target!, "delete", { reason }, `${target!.name} is deleted. Restorable for 30 days.`)}
+        onConfirm={(reason) => act(target!, "delete", { reason }, `${target!.name} deleted.`)}
       />
     </>
   );

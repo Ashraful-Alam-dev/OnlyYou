@@ -102,6 +102,8 @@ export type AuditRow = {
   action: string;
   targetType: string | null;
   targetId: string | null;
+  /** the person's or university's name, when the target still exists */
+  targetName: string | null;
   data: Record<string, unknown>;
   ip: string | null;
   createdAt: string;

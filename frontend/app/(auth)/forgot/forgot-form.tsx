@@ -24,7 +24,7 @@ export function ForgotForm() {
       router.push(`/reset?email=${encodeURIComponent(email.trim().toLowerCase())}`);
     } catch (err) {
       setError(fieldErrors(err).email ?? "");
-      toast.error(errorText(err));
+      toast.error(errorText(err, { highlighted: true }));
     } finally {
       setPending(false);
     }

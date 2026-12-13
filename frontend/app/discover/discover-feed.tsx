@@ -1,15 +1,15 @@
 "use client";
 
 import { MapPin, RefreshCw } from "lucide-react";
-import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CardGridSkeleton, CardSkeleton, DiscoverCard } from "@/components/discover/discover-card";
 import { MatchDialog } from "@/components/discover/match-dialog";
+import { missingOf, ProfileIncomplete, type Missing } from "@/components/discover/profile-incomplete";
 import { useShoot } from "@/components/discover/use-shoot";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { ApiError, api, errorText } from "@/lib/client-api";
+import { api, errorText } from "@/lib/client-api";
 import type { Card, DiscoverPage, Near } from "@/lib/discover";
 import { OBJECTIVES, type Objective } from "@/lib/profile";
 import { cn } from "@/lib/utils";
@@ -22,7 +22,7 @@ const NEAR_CHIPS: { key: Near; label: string }[] = [
 
 type State =
   | { status: "loading" }
-  | { status: "error"; message: string; incomplete: boolean }
+  | { status: "error"; message: string; missing: Missing[] | null }
   | { status: "ready"; items: Card[]; nearYou: Card[]; next: string | null; loadingMore: boolean; moreError: boolean };
 
 export function DiscoverFeed({ initialObjective }: { initialObjective: Objective }) {
@@ -58,7 +58,7 @@ export function DiscoverFeed({ initialObjective }: { initialObjective: Objective
           setState({
             status: "error",
             message: errorText(err),
-            incomplete: err instanceof ApiError && err.code === "profile_incomplete",
+            missing: missingOf(err),
           });
         }
       });
@@ -137,16 +137,8 @@ export function DiscoverFeed({ initialObjective }: { initialObjective: Objective
       {state.status === "loading" && <CardGridSkeleton />}
 
       {state.status === "error" &&
-        (state.incomplete ? (
-          <Alert>
-            <AlertTitle>Almost there!</AlertTitle>
-            <AlertDescription className="space-y-3">
-              <p>{state.message}</p>
-              <Link href="/onboarding" className={buttonVariants({ size: "sm" })}>
-                Finish my profile
-              </Link>
-            </AlertDescription>
-          </Alert>
+        (state.missing ? (
+          <ProfileIncomplete missing={state.missing} />
         ) : (
           <Alert variant="destructive">
             <AlertTitle>Couldn&apos;t load people</AlertTitle>
@@ -169,7 +161,7 @@ export function DiscoverFeed({ initialObjective }: { initialObjective: Objective
               <div className="-mx-4 flex snap-x gap-3 overflow-x-auto px-4 pb-2">
                 {state.nearYou.map((c) => (
                   <div key={c.id} className="w-40 shrink-0 snap-start sm:w-48">
-                    <DiscoverCard card={c} onShoot={onShoot} busy={pending.has(c.id)} />
+                    <DiscoverCard card={c} onShoot={onShoot} busy={pending.has(c.id)} tab={objective} />
                   </div>
                 ))}
               </div>
@@ -179,15 +171,15 @@ export function DiscoverFeed({ initialObjective }: { initialObjective: Objective
           {state.items.length === 0 ? (
             <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed py-16 text-center">
               <span className="text-4xl" aria-hidden>📚</span>
-              <p className="font-medium">Everyone&apos;s in class. Try another tab.</p>
+              <p className="font-medium">No one here yet.</p>
               <p className="text-sm text-muted-foreground">
-                {near ? "Or turn off the Near me filter." : "New people join every day. Check back after the next lecture."}
+                {near ? "Try turning off Near me." : "Try another tab or check back later."}
               </p>
             </div>
           ) : (
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
               {state.items.map((c) => (
-                <DiscoverCard key={c.id} card={c} onShoot={onShoot} busy={pending.has(c.id)} />
+                <DiscoverCard key={c.id} card={c} onShoot={onShoot} busy={pending.has(c.id)} tab={objective} />
               ))}
               {state.loadingMore && Array.from({ length: 4 }, (_, i) => <CardSkeleton key={`s${i}`} />)}
             </div>
@@ -201,7 +193,7 @@ export function DiscoverFeed({ initialObjective }: { initialObjective: Objective
             </div>
           )}
           {!state.next && state.items.length > 0 && (
-            <p className="py-4 text-center text-sm text-muted-foreground">That&apos;s everyone for now 💫</p>
+            <p className="py-4 text-center text-sm text-muted-foreground">That&apos;s everyone for now.</p>
           )}
         </>
       )}

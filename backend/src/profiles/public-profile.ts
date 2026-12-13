@@ -35,7 +35,7 @@ export type ProfileReadModel = {
   bio: string | null;
   hobbies: string[];
   lifeThoughts: string | null;
-  objective: string | null;
+  objectives: string[];
   interestedIn: string[];
   ageMin: number;
   ageMax: number;
@@ -69,7 +69,7 @@ export type PublicProfile = {
   bio: string | null;
   hobbies: string[];
   lifeThoughts: string | null;
-  objective: string | null;
+  objectives: string[];
   interestedIn: string[];
   partnerPreferences: string | null;
   phone?: string;
@@ -103,8 +103,8 @@ export function canSeeContact(visibility: Visibility, relation: Relation): boole
 }
 
 /** Blind-date profiles stay blurred to everyone but the owner, matches included (D-029). */
-export function photoMode(p: Pick<ProfileReadModel, 'objective'>, relation: Relation): PhotoMode {
-  return p.objective === 'blind_date' && relation !== 'self' ? 'blurred' : 'clear';
+export function photoMode(p: Pick<ProfileReadModel, 'objectives'>, relation: Relation): PhotoMode {
+  return p.objectives.includes('blind_date') && relation !== 'self' ? 'blurred' : 'clear';
 }
 
 /**
@@ -132,7 +132,7 @@ export function toPublicProfile(
     bio: p.bio,
     hobbies: p.hobbies,
     lifeThoughts: p.lifeThoughts,
-    objective: p.objective,
+    objectives: p.objectives,
     interestedIn: p.interestedIn,
     partnerPreferences: p.partnerPreferences,
     completion: p.completion,

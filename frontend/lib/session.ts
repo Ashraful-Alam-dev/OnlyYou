@@ -28,6 +28,24 @@ export async function serverApi<T>(path: string, returnPath: string): Promise<T>
   return (await res.json()) as T;
 }
 
+/**
+ * Admins have their own app (/admin): send them there from the member pages. Reads the role claim
+ * of the access cookie for routing only; the api checks the signature on every request anyway.
+ */
+export async function redirectAdmins(): Promise<void> {
+  const jar = await cookies();
+  const access = ACCESS_COOKIES.map((n) => jar.get(n)).find(Boolean);
+  const payload = access?.value.split(".")[1];
+  if (!payload) return;
+  try {
+    const claims = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as { role?: string };
+    if (claims.role === "admin") redirect("/admin");
+  } catch (err) {
+    if (err instanceof SyntaxError) return; // not a JWT: let serverApi deal with it
+    throw err; // the redirect itself
+  }
+}
+
 /** The signed-in user (or a redirect to renew / login). */
 export function requireUser(path: string): Promise<Me> {
   return serverApi<Me>("/auth/me", path);

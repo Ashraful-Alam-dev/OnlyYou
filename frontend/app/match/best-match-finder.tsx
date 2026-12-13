@@ -4,6 +4,7 @@ import { RefreshCw, Sparkles } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { MatchDialog } from "@/components/discover/match-dialog";
+import { missingOf, ProfileIncomplete, type Missing } from "@/components/discover/profile-incomplete";
 import { useShoot } from "@/components/discover/use-shoot";
 import { MatchCard } from "@/components/match/match-card";
 import { Radar } from "@/components/match/radar";
@@ -17,7 +18,7 @@ const MIN_RADAR_MS = 2500;
 
 type State =
   | { status: "searching" }
-  | { status: "error"; message: string; incomplete: boolean; limited: boolean }
+  | { status: "error"; message: string; missing: Missing[] | null; limited: boolean }
   | { status: "ready"; result: BestMatchResult };
 
 export function BestMatchFinder() {
@@ -37,7 +38,7 @@ export function BestMatchFinder() {
         setState({
           status: "error",
           message: errorText(err),
-          incomplete: err instanceof ApiError && err.code === "profile_incomplete",
+          missing: missingOf(err),
           limited: err instanceof ApiError && err.status === 429,
         });
       });
@@ -58,24 +59,16 @@ export function BestMatchFinder() {
       {state.status === "searching" && <Radar />}
 
       {state.status === "error" &&
-        (state.incomplete ? (
-          <Alert>
-            <AlertTitle>Almost there!</AlertTitle>
-            <AlertDescription className="space-y-3">
-              <p>{state.message}</p>
-              <Link href="/onboarding" className={buttonVariants({ size: "sm" })}>
-                Finish my profile
-              </Link>
-            </AlertDescription>
-          </Alert>
+        (state.missing ? (
+          <ProfileIncomplete missing={state.missing} />
         ) : (
           <Alert variant={state.limited ? "default" : "destructive"}>
-            <AlertTitle>{state.limited ? "Cupid needs a cha break ☕" : "The radar lost signal"}</AlertTitle>
+            <AlertTitle>{state.limited ? "Search limit reached" : "Search failed"}</AlertTitle>
             <AlertDescription className="space-y-3">
-              <p>{state.limited ? `You can run 5 fresh searches an hour. ${state.message}` : state.message}</p>
+              <p>{state.limited ? `5 new searches per hour. ${state.message}` : state.message}</p>
               <div className="flex flex-wrap gap-2">
                 <Button size="sm" variant="outline" onClick={() => search(false)}>
-                  <RefreshCw /> {state.limited ? "Show my last results" : "Try again"}
+                  <RefreshCw /> {state.limited ? "Show last results" : "Try again"}
                 </Button>
                 <Link href="/discover" className={buttonVariants({ size: "sm", variant: "ghost" })}>
                   Browse Discover
@@ -92,7 +85,7 @@ export function BestMatchFinder() {
               {state.result.items.length > 0
                 ? `Your top ${state.result.items.length}, ${foundWhen(state.result)}.`
                 : "No one fits yet."}
-              {state.result.mode === "basic" && " We're still reading your profile, so this is a quick match on place, hobbies and age."}
+              {state.result.mode === "basic" && " Quick match on place, hobbies and age for now."}
             </p>
             <Button size="sm" variant="outline" onClick={() => search(true)}>
               <Sparkles /> Search again
@@ -102,9 +95,9 @@ export function BestMatchFinder() {
           {state.result.items.length === 0 ? (
             <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed py-16 text-center">
               <span className="text-4xl" aria-hidden>🔭</span>
-              <p className="font-medium">The radar came back empty.</p>
+              <p className="font-medium">No matches yet.</p>
               <p className="max-w-sm text-sm text-muted-foreground">
-                Widen your age range or location in your profile, or check back once more people from your side of the country join.
+                Widen your age range or location, or check back later.
               </p>
               <Link href="/me/edit#wants" className={buttonVariants({ size: "sm", variant: "outline", className: "mt-2" })}>
                 Edit what I want

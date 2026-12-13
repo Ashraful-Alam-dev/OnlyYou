@@ -24,7 +24,7 @@ export function LoginForm() {
   );
 
   useEffect(() => {
-    if (params.get("reason") === "reset") toast.success("Password changed. Log in with the new one.");
+    if (params.get("reason") === "reset") toast.success("Password changed. Log in again.");
   }, [params]);
 
   async function submit(e: React.FormEvent) {
@@ -33,13 +33,14 @@ export function LoginForm() {
     setErrors({});
     try {
       const me = await api<Me>("/auth/login", { method: "POST", body: { email, password } });
-      toast.success(`Hey ${me.name.split(" ")[0]}, welcome back! 💘`);
-      router.replace(next);
+      toast.success(`Welcome back, ${me.name.split(" ")[0]}.`);
+      // Admins have their own app; members go where they were headed (Discover by default).
+      router.replace(me.role === "admin" && !next.startsWith("/admin") ? "/admin" : next);
     } catch (err) {
       if (err instanceof ApiError && err.code === "email_unverified") {
         // Send a fresh code and finish verification.
         await api("/auth/resend-otp", { method: "POST", body: { email } }).catch(() => undefined);
-        toast.info("Almost there: verify your email first. We sent you a code.");
+        toast.info("Verify your email. We sent a code.");
         router.push(`/verify?email=${encodeURIComponent(email.trim().toLowerCase())}`);
       } else if (err instanceof ApiError && err.code === "suspended") {
         setSuspended(err.message);
@@ -47,7 +48,7 @@ export function LoginForm() {
         setErrors({ password: err.message });
       } else {
         setErrors(fieldErrors(err));
-        toast.error(errorText(err));
+        toast.error(errorText(err, { highlighted: true }));
       }
     } finally {
       setPending(false);
@@ -60,7 +61,7 @@ export function LoginForm() {
         {suspended && (
           <Alert variant="destructive">
             <AlertTitle>Account suspended</AlertTitle>
-            <AlertDescription>{suspended} If you think this is a mistake, contact the OnlyYou team.</AlertDescription>
+            <AlertDescription>{suspended} Think it&apos;s a mistake? Contact the OnlyYou team.</AlertDescription>
           </Alert>
         )}
         <Field data-invalid={!!errors.email || undefined}>

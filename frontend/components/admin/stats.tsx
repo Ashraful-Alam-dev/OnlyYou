@@ -119,8 +119,8 @@ export function PerDayChart({ days }: { days: AdminStats["perDay"] }) {
         <CardDescription>Pairs and signups per day (Dhaka time).</CardDescription>
       </CardHeader>
       <CardContent className="grid gap-6 md:grid-cols-3">
-        <DayBars days={days} metric="matches" label="New pairs 💞" color="bg-rose-500" />
-        <DayBars days={days} metric="signups" label="Signups ✨" color="bg-emerald-500" />
+        <DayBars days={days} metric="matches" label="New pairs" color="bg-rose-500" />
+        <DayBars days={days} metric="signups" label="Signups" color="bg-emerald-500" />
       </CardContent>
     </Card>
   );

@@ -15,7 +15,7 @@ export type CompletionInput = {
   hobbies: string[];
   bio: string | null;
   lifeThoughts: string | null;
-  objective: string | null;
+  objectives: string[];
   interestedIn: string[];
   partnerPreferences: string | null;
   /** positions 0..4 that hold a ready photo; 0 is the profile photo */
@@ -53,8 +53,8 @@ export function profileCompletion(p: CompletionInput): Completion {
       { label: 'Random thoughts about life', points: 4, done: filled(p.lifeThoughts, 10) },
     ]),
     group('wants', [
-      { label: 'Objective', points: 8, done: filled(p.objective) },
-      { label: 'Interested in', points: 7, done: p.interestedIn.length > 0 },
+      // 'Looking for' is optional (D-030): no points hang on it.
+      { label: 'Interested in', points: 15, done: p.interestedIn.length > 0 },
       { label: 'Partner preferences (10+ characters)', points: 10, done: filled(p.partnerPreferences, 10) },
     ]),
     group('identity', [

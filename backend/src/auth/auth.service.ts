@@ -90,7 +90,7 @@ export class AuthService {
       hobbies: [],
       bio: null,
       lifeThoughts: null,
-      objective: null,
+      objectives: [],
       interestedIn: [],
       partnerPreferences: null,
       photoPositions: [],

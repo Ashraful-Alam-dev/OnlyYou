@@ -95,7 +95,7 @@ export function ActionDialog({
                 onChange={(e) => setText(e.target.value)}
               />
               {touched && invalid ? (
-                <FieldError>Please write at least 3 characters (300 at most).</FieldError>
+                <FieldError>Use 3 to 300 characters.</FieldError>
               ) : (
                 reason.hint && <FieldDescription>{reason.hint}</FieldDescription>
               )}

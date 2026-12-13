@@ -43,14 +43,14 @@ export function ReportDialog({
         method: "POST",
         body: { userId: user.id, reason, ...(note ? { details: note } : {}) },
       });
-      toast.success("Thanks. Our team will take a look.");
+      toast.success("Report sent. Thanks.");
       setReason("");
       setDetails("");
       setTouched(false);
       onOpenChange(false);
     } catch (err) {
       if (err instanceof ApiError && err.status === 429) {
-        toast.error(errorText(err), { description: "You've sent a lot of reports today. Try again tomorrow." });
+        toast.error(errorText(err), { description: "Daily report limit reached." });
       } else if (err instanceof ApiError && err.status === 422) {
         toast.error(err.message || "You can't report yourself.");
         onOpenChange(false);
@@ -69,7 +69,7 @@ export function ReportDialog({
           <DialogHeader>
             <DialogTitle>Report {first}</DialogTitle>
             <DialogDescription>
-              {first} won&apos;t know who reported them. Our team reviews every report. In danger? Call 999 first.
+              Reports are anonymous. In danger? Call 999.
             </DialogDescription>
           </DialogHeader>
           <Field data-invalid={(touched && !reason) || undefined}>
@@ -88,7 +88,7 @@ export function ReportDialog({
                 </NativeSelectOption>
               ))}
             </NativeSelect>
-            {touched && !reason && <FieldError>Please choose a reason.</FieldError>}
+            {touched && !reason && <FieldError>Choose a reason.</FieldError>}
           </Field>
           <Field>
             <FieldLabel htmlFor="report-details">Anything else? (optional)</FieldLabel>
@@ -97,7 +97,7 @@ export function ReportDialog({
               rows={3}
               maxLength={MAX_DETAILS}
               value={details}
-              placeholder="What happened, and where (a message, a photo…)"
+              placeholder="What happened?"
               onChange={(e) => setDetails(e.target.value)}
             />
             <FieldDescription>
