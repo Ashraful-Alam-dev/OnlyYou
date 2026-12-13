@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
+import { AdminsOut } from "@/components/auth/admins-out";
 import { AuthCard, FormSkeleton } from "@/components/auth/auth-card";
 import { LoginForm } from "./login-form";
 
@@ -20,6 +21,7 @@ export default function LoginPage() {
         </>
       }
     >
+      <AdminsOut />
       <Suspense fallback={<FormSkeleton fields={2} />}>
         <LoginForm />
       </Suspense>

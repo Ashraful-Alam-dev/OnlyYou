@@ -46,7 +46,7 @@ Status values: `not started` · `in progress` · `ready for commit` · `committe
 
 ---
 
-## C2. Accounts: auth + profile, privacy, photos (`ready for commit`)
+## C2. Accounts: auth + profile, privacy, photos (`committed`)
 Old C2 + C3. One commit, built in two parts; both are done and tested.
 
 ### Part A. Auth: sign up, email OTP, sessions with refresh tokens, secure cookies, rate limits (`done`)
@@ -105,7 +105,7 @@ Old C2 + C3. One commit, built in two parts; both are done and tested.
 
 ---
 
-## C3. Finding people: PDF autofill, discover, best match (`ready for commit`)
+## C3. Finding people: PDF autofill, discover, best match (`committed`)
 Old C4 + C5 + C6.
 
 ### Part A. PDF autofill: worker queues, OCR, suggestions
@@ -163,16 +163,15 @@ Old C4 + C5 + C6.
 
 ---
 
-## C4. Safety, contacts and admin: reports, admin, scheduler (`ready for commit`)
-Old C7 + C8. Live chat moved to "coming soon" (D-029); matched people connect through contact details instead.
+## C4. Talking and safety: contacts, live chat, reports, admin, scheduler (`committed`)
+Old C7 + C8. Chat was first moved to "coming soon" (D-029), then shipped in Part C (D-031). Matched people get both: contact details and live chat.
 
-### Part A. Contacts on a match (replaces chat for now)
+### Part A. Contacts on a match
 **Goals**
 - A mutual match always sees phone, email and the new social handles (WhatsApp, Instagram, Telegram, Snapchat); settings decide only whether everyone else does.
 - Handles are edited in the Contact section of `/me/edit`, checked for format, and shown as tap-to-open links (wa.me, instagram.com, t.me, snapchat.com/add).
-- The "It's a match!" dialog and the match's profile show the contacts; "Chat coming soon 💬" where chat would be.
-- Blind date stays blind after a match.
-- Chat code kept on the local branch `feature/chat-later` (WS ticket, Socket.IO + Redis adapter, events, history, unblur), not shipped.
+- The "It's a match!" dialog and the match's profile show the contacts, next to "Send a message" (Part C).
+- Blind date stays blind after a match, in chat too (no 10-message unblur).
 
 **Verification**
 - [x] A match sees phone, email and handles even when set to only me; a stranger or admirer does not.
@@ -181,7 +180,7 @@ Old C7 + C8. Live chat moved to "coming soon" (D-029); matched people connect th
 
 ### Part B. Safety and admin: reports, suspend, soft delete, audit, scheduler, dashboard
 **Goals**
-- `POST /reports` (profiles only; message reports wait for chat); 3 distinct reporters in 24 h → auto-hide + admin notified.
+- `POST /reports` for a profile, or a message they sent you (Part C); 3 distinct reporters in 24 h → auto-hide + admin notified.
 - Admin API + `/admin`: demography (by university, division, district too), university requests (approve → adds the university), pairs and signups per day, report queue, user search, suspend/lift, soft delete/restore, unhide, audit log.
 - `AuditService.log()` in the same transaction as each action.
 - Suspension/soft delete: all refresh-token families revoked, access tokens denied, hidden everywhere.
@@ -195,7 +194,26 @@ Old C7 + C8. Live chat moved to "coming soon" (D-029); matched people connect th
 - [x] `UPDATE audit_logs` fails in the DB (schema-rules suite).
 - [x] Each job run twice → effect once; a failed run can be retried.
 - [x] Non-admin → 403 on every `/admin/*` route.
-- [ ] Admin pages checked in a browser with a signed-in admin.
+- [x] Admin pages checked in a browser with a signed-in admin (2026-12-13): dashboard, reports with a quoted message, university requests with Approve/Reject, activity in plain words; member pages send the admin to /admin.
+
+### Part C. Live chat, message reports, profile and photo UI (D-031)
+**Goals**
+- Socket.IO with the Redis adapter; the socket signs in with a one-time ticket (`POST /realtime/ticket`, 60 s, used once). Rooms per user, per login session and per match.
+- Chat only for an active match with no block either way. `message:send` is idempotent on (sender, clientId); `message:read`, `typing`, presence (Redis, 60 s). History pages with `before`, catch-up with `after`.
+- Logout, suspension, block and unmatch close sockets or the chat at once; a new match joins its room live.
+- Rate limits: 10 messages / 5 s, 30 read marks / 10 s, 30 handshakes / min per IP.
+- Stability: the pg pool survives Neon dropping idle connections (error listeners, keep-alive, timeouts); Redis clients wait for a connection that is still coming up and close gracefully; a 5xx never signs the web app out.
+- Report a message: the report keeps a copy of that one message; admins never read chats.
+
+**UI**: `/chats` (list with search, presence, typing, unread; two panes from `md` up), the conversation (optimistic send, Sending / Sent / Seen, retry, offline queue sent on reconnect, day separators, icebreakers, report / unmatch / block), unread badge in the header, "Message" on a match's profile. Profile page with a swipeable photo gallery and prompt cards; discover cards with photo count and floating heart. Photos: pick or drop several at once, 3 upload in parallel with progress and retry.
+
+**Verification**
+- [x] Two people chat live; a reconnect catches up; the same clientId twice stores one message; unmatched, blocked, empty or too long → error ack, nothing stored.
+- [x] 11 messages at once → 10 stored, 1 `rate_limited`; a ticket works once; logout disconnects that session's socket.
+- [x] Two api instances still chat (Redis adapter); a lost idle database connection does not take the api down.
+- [x] A message report stores a copy; someone else's message, a message from another chat or a missing one → 404; the admin queue shows the copy.
+- [x] Tests: 84 unit, 123 integration (`test/chat.e2e-spec.ts`: 11; a refresh with no cookie now answers a clean 401).
+- [x] Browser: live chat with a second user on a real socket: presence, typing, Sent → Seen, live replies, list reorder, header badge on another page; the api restarted mid-chat → "Reconnecting…", the queued message was delivered on its own after the restart and marked Seen. Report a message from the chat.
 
 ---
 
@@ -219,3 +237,6 @@ Old C7 + C8. Live chat moved to "coming soon" (D-029); matched people connect th
 | 2026-12-11 | C4 scope: live chat moved to "coming soon" (kept on `feature/chat-later`); matches share phone, email and social handles instead; blind date stays blind; reports for profiles only; Cupid drop, birthday ping and weekly nudge left for later (D-029) | User |
 | 2026-12-11 | C4 built: contacts on a match, reports + auto-hide, admin API and `/admin`, scheduler with `job_runs`; details in D-029 (proposed) | — |
 | 2026-12-11 | "Looking for" optional, 0–3 choices; "Interested in" needs one; login lands on Discover; System status only under admin; dev admin is admin@onlyyou.com (D-030) | User |
+| 2026-12-12 | Live chat shipped (C4 part C): WebSocket chat, profile and photo UI, multi-photo upload, database and Redis stability fixes (D-031) | User |
+| 2026-12-13 | Message reports added; blind date stays blind in chat; admin "messages per day" chart, Cupid drop, birthday ping and weekly nudge left for later; no deployment for now | User |
+| 2026-12-13 | Admins kept out of the member app; public "request your university" button on the homepage; audit log also covers shots, matches, unmatch, blocks and failed requests (D-031) | User |

@@ -1,6 +1,6 @@
 "use client";
 
-import { Bell, Compass, LogOut, MessageCircle, Settings, ShieldCheck, Sparkles, UserRound } from "lucide-react";
+import { Bell, Compass, LogOut, MessageCircle, Settings, Sparkles, UserRound } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { AnimatePresence, motion } from "motion/react";
@@ -41,7 +41,7 @@ async function probe(): Promise<number | null> {
   return ((await res.json()) as { count: number }).count;
 }
 
-/** Admins get their own small header: the dashboard and log out. No discover, matches or bell. */
+/** Admins get their own small header: just log out (the admin pages have their own tabs). */
 function AdminLinks() {
   const router = useRouter();
   const [pending, setPending] = useState(false);
@@ -53,9 +53,6 @@ function AdminLinks() {
   }
   return (
     <>
-      <Link href="/admin" className={buttonVariants({ variant: "ghost", size: "sm" })}>
-        <ShieldCheck /> <span className="hidden sm:inline">Admin</span>
-      </Link>
       <Button variant="ghost" size="sm" onClick={logout} disabled={pending}>
         <LogOut /> <span className="hidden sm:inline">Log out</span>
       </Button>

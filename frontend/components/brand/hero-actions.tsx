@@ -1,23 +1,33 @@
 "use client";
 
-import { Compass, LogOut } from "lucide-react";
+import { Compass, LayoutDashboard, LogOut } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { api } from "@/lib/client-api";
+import { api, type Me } from "@/lib/client-api";
+import { RequestUniversityDialog } from "./request-university-dialog";
 
-/** The homepage buttons: sign up / log in when signed out, discover / log out when signed in. */
+/**
+ * The homepage buttons: sign up / log in (and "request your university") when signed out;
+ * discover (or the dashboard, for an admin) / log out when signed in.
+ */
 export function HeroActions() {
   const router = useRouter();
   const [signedIn, setSignedIn] = useState<boolean | null>(null);
+  const [admin, setAdmin] = useState(false);
   const [pending, setPending] = useState(false);
 
   useEffect(() => {
     let live = true;
     fetch("/api/auth/me", { credentials: "same-origin" })
-      .then((r) => live && setSignedIn(r.ok))
+      .then(async (r) => {
+        const me = r.ok ? ((await r.json()) as Me) : null;
+        if (!live) return;
+        setSignedIn(r.ok);
+        setAdmin(me?.role === "admin");
+      })
       .catch(() => live && setSignedIn(false));
     return () => {
       live = false;
@@ -36,9 +46,15 @@ export function HeroActions() {
   if (signedIn) {
     return (
       <div className="flex flex-wrap gap-3">
-        <Link href="/discover" className={buttonVariants({ size: "lg" })}>
-          <Compass /> Go to Discover
-        </Link>
+        {admin ? (
+          <Link href="/admin" className={buttonVariants({ size: "lg" })}>
+            <LayoutDashboard /> Go to dashboard
+          </Link>
+        ) : (
+          <Link href="/discover" className={buttonVariants({ size: "lg" })}>
+            <Compass /> Go to Discover
+          </Link>
+        )}
         <Button size="lg" variant="outline" onClick={logout} disabled={pending}>
           <LogOut /> Log out
         </Button>
@@ -53,6 +69,7 @@ export function HeroActions() {
       <Link href="/login" className={buttonVariants({ size: "lg", variant: "outline" })}>
         I already have an account
       </Link>
+      <RequestUniversityDialog className="basis-full justify-start px-0 text-muted-foreground" />
     </div>
   );
 }

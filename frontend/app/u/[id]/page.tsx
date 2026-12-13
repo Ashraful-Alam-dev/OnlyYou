@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import type { ProfileView } from "@/lib/discover";
-import { serverApi } from "@/lib/session";
+import { redirectAdmins, serverApi } from "@/lib/session";
 import { ProfileCard, ProfileSkeleton } from "./profile-card";
 
 export const metadata: Metadata = { title: "Profile" };
@@ -17,6 +17,7 @@ export default function UserPage({ params }: PageProps<"/u/[id]">) {
 }
 
 async function Loader({ params }: { params: PageProps<"/u/[id]">["params"] }) {
+  await redirectAdmins();
   const { id } = await params;
   // The api answers 404 for a bad id, a hidden or blocked profile alike → not-found page.
   const view = await serverApi<ProfileView>(`/users/${encodeURIComponent(id)}`, `/u/${id}`);

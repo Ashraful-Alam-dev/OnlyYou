@@ -199,7 +199,7 @@ Status is **Accepted** (you approved) or **Proposed** (waiting for your yes). On
 - **Page:** `/match`, header link "Best match". Opening it shows the cached result if there is one (still behind the 2.5 s radar); "Search again" runs a fresh search.
 **Revisit when:** Bangla text matters (switch the model, D-009), or people want to filter best match by objective.
 
-## D-029: Contacts instead of chat; safety and scheduler details (2026-12-11) · Proposed
+## D-029: Contacts instead of chat; safety and scheduler details (2026-12-11) · Proposed · Chat part superseded by D-031
 **Context:** The user moved live chat to "coming soon" and chose contact sharing for matches. The rest of C4 Part B was built as below; say if you want any of it changed.
 **Decisions (user):**
 - **Chat is postponed.** The WebSocket chat code is kept on the local branch `feature/chat-later`. The `messages` and `match_reads` tables stay, unused. Icebreakers and message reports wait for chat. Where chat would be, the app says "Chat coming soon 💬".
@@ -229,3 +229,22 @@ Status is **Accepted** (you approved) or **Proposed** (waiting for your yes). On
 - **Discover gate:** the "Almost there" card names each missing item (gender, interested in, photo, 60%) with a link to fix it.
 **Revisit when:** people ask to hide blind-date blur outside the blind date tab.
 
+## D-031: Live chat ships; message reports (2026-12-12, 2026-12-13) · Proposed
+**Context:** The user asked for WebSocket chat after all, handled properly, because PostgreSQL sometimes broke while sockets were in use. Later they asked for message reports and confirmed that blind date stays blind.
+**Decisions (user):**
+- **Chat ships**, between active matches only (D-013). Contacts stay shared as in D-029.
+- **Blind date stays blind**, in chat too: no 10-message unblur.
+- **Message reports:** you can report a message the other person sent you.
+- **Left for later:** the admin "messages per day" chart, Cupid drop, birthday ping, weekly nudge email. No deployment for now.
+**Decisions (proposed):**
+- **Why PostgreSQL broke:** Neon closes idle connections. The pg pool had no `error` listener, so the drop surfaced as an uncaught error that took the api down. Now the pool and each client have listeners, plus TCP keep-alive, a 10 s connect timeout, a 20 s statement timeout and a 30 s idle timeout. Socket handlers that don't need the database (typing, presence) never touch it.
+- **Socket sign-in:** a one-time ticket (D-011) checked in the handshake middleware. A refusal carries a code (`bad_ticket`, `not_allowed`, `unavailable`); the browser fetches a fresh ticket on every attempt and backs off with jitter.
+- **No connection-state recovery:** the pub/sub Redis adapter can't replay missed events. After every reconnect the browser fetches what it missed (`?after=<last id>`) and resends what was waiting, with the same clientId, so nothing is stored twice.
+- **Presence** is a Redis key with a 60 s TTL, renewed by a ping every 25 s; `last_seen_at` is written at most every 5 minutes.
+- **Redis clients:** `ready()` waits for a connect or reconnect in progress (up to 5 s), so requests arriving together right after boot don't fail; shutdown uses `quit()` with a 2 s fallback, so in-flight publishes finish.
+- **Web app:** only a 401 that a session renewal can't fix means "signed out"; a 5xx keeps the current state, and the chat list and conversation retry a failed load 1 s, 2 s, 4 s later.
+- **Message reports:** the message must be the reported person's, in one of the reporter's matches (open or closed); the report keeps a copy of its text (`message_copy`), so admins see that message only. A message report on someone you already reported (open) adds the message to that report.
+- **Admins stay out of the member app (user, 2026-12-13):** no Discover, best match, profile, shots, chat, uploads or reports for an admin. The api answers 403 `members_only` (role from the signed token); the web app sends admins to `/admin` and the homepage shows "Go to dashboard". Notifications stay open to admins.
+- **University requests are public (user, 2026-12-13):** a "University not listed? Request it" button on the homepage, no account needed (`POST /universities/requests`, 5 an hour per IP). Admins approve (adds the university and its domain) or reject in Admin › Universities.
+- **More in the audit log (user, 2026-12-13):** shots (`shot.sent`), matches (`match.created`), unmatch (`match.ended`), blocks (`user.blocked`) and reports, written in the same transaction as the action; failed requests (`api.request_failed`: 5xx, 403, 429) with the route pattern, status and code, at most once a minute per user (or IP) and route, written after the answer so they never slow or change it. 401s and validation errors are not logged: they are ordinary.
+**Revisit when:** the admin messages-per-day chart is wanted, or images in chat come into scope.

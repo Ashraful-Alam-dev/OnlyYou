@@ -92,6 +92,21 @@ export class RolesGuard implements CanActivate {
   }
 }
 
+/**
+ * Member-only routes (discover, shots, matches, profile, chat, uploads, reports): admins run the
+ * platform, they don't date on it. The role comes from the signed access token, no database.
+ */
+@Injectable()
+export class MembersOnlyGuard implements CanActivate {
+  canActivate(ctx: ExecutionContext): boolean {
+    const role = ctx.switchToHttp().getRequest<AuthedRequest>().auth?.role;
+    if (role === 'admin') {
+      throw new ForbiddenException({ message: 'Admins use the admin dashboard, not the member app.', code: 'members_only' });
+    }
+    return true;
+  }
+}
+
 /** Loads the user row once per request (shared by the account guards below). */
 @Injectable()
 export class AccountLoader {

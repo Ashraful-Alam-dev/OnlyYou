@@ -255,6 +255,69 @@ describe('admin', () => {
   });
 });
 
+describe('admins stay out of the member app; the audit log covers member actions', () => {
+  it('an admin gets 403 members_only on member routes, but keeps notifications', async () => {
+    const a = await admin();
+    const u = await make();
+    const MEMBER: [string, string][] = [
+      ['get', '/api/discover?objective=long_term'],
+      ['get', '/api/me/profile'],
+      ['patch', '/api/me/settings'],
+      ['get', `/api/users/${u.id}`],
+      ['post', `/api/interests/${u.id}`],
+      ['get', '/api/matches'],
+      ['post', `/api/blocks/${u.id}`],
+      ['post', '/api/match/best'],
+      ['post', '/api/uploads/sign'],
+      ['post', '/api/reports'],
+      ['get', '/api/chats'],
+      ['post', '/api/realtime/ticket'],
+    ];
+    for (const [method, path] of MEMBER) {
+      const res = await (api() as unknown as Record<string, (p: string) => request.Test>)[method](path).set('Cookie', a.cookie).send({});
+      expect([path, res.status, res.body.code]).toEqual([path, 403, 'members_only']);
+    }
+    await api().get('/api/notifications/unread-count').set('Cookie', a.cookie).expect(200);
+    await api().get('/api/admin/stats').set('Cookie', a.cookie).expect(200);
+  });
+
+  it('shots, matches, unmatch and block are audited; so are refused requests, once a minute', async () => {
+    const x = await man();
+    const y = await make();
+    await shoot(x, y);
+    const back = await shoot(y, x);
+    expect(back.body.matched).toBe(true);
+    const matchId = back.body.matchId as string;
+    await api().delete(`/api/matches/${matchId}`).set('Cookie', x.cookie).expect(204);
+    await api().post(`/api/blocks/${y.id}`).set('Cookie', x.cookie).expect(204);
+
+    const rows = await db.select().from(auditLogs).where(sql`${auditLogs.actorId} IN (${x.id}, ${y.id})`);
+    const seen = rows.map((r) => [r.action, r.actorId === x.id ? 'x' : 'y', r.targetId]);
+    expect(seen).toEqual(
+      expect.arrayContaining([
+        ['shot.sent', 'x', y.id],
+        ['shot.sent', 'y', x.id],
+        ['match.created', 'y', matchId],
+        ['match.ended', 'x', matchId],
+        ['user.blocked', 'x', y.id],
+      ]),
+    );
+    expect(rows.find((r) => r.action === 'shot.sent')?.ip).toBeTruthy();
+
+    // A refused request (an admin on a member route) is audited once, however often it repeats.
+    const a = await admin();
+    for (let i = 0; i < 3; i++) await api().get('/api/chats').set('Cookie', a.cookie).expect(403);
+    // Written after the answer is sent: give it a moment.
+    const failedRows = () =>
+      db.select().from(auditLogs).where(and(eq(auditLogs.actorId, a.id), eq(auditLogs.action, 'api.request_failed')));
+    for (let i = 0; i < 30 && (await failedRows()).length === 0; i++) await new Promise((r) => setTimeout(r, 100));
+    await new Promise((r) => setTimeout(r, 500));
+    const failed = await failedRows();
+    expect(failed).toHaveLength(1);
+    expect(failed[0]).toMatchObject({ targetType: 'route', targetId: 'GET /api/chats', data: { status: 403, code: 'members_only' } });
+  });
+});
+
 describe('scheduler', () => {
   it('anonymises accounts deleted 30+ days ago, once, and removes their photos', async () => {
     const old = await man({ phone: '01812345678', instagram: 'old.me', bio: 'hello' });

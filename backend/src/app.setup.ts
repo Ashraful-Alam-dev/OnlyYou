@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import cookieParser from 'cookie-parser';
 import { csrfGuard, httpsOnly } from './common/csrf';
+import { AuditService } from './audit/audit.module';
 import { ErrorFilter } from './common/error.filter';
 import { RedisIoAdapter } from './realtime/redis-io.adapter';
 
@@ -23,7 +24,8 @@ export function configureApp(app: INestApplication): void {
   // Behind the Next.js proxy on the same machine: trust X-Forwarded-For from
   // loopback only, so rate limits count the real client IP.
   (app as NestExpressApplication).set('trust proxy', 'loopback');
-  app.useGlobalFilters(new ErrorFilter());
+  // Failed requests (5xx, 403, 429) also land in the audit log.
+  app.useGlobalFilters(new ErrorFilter(app.get(AuditService)));
   // Chat sockets on the same port, fanned out across api instances through Redis.
   app.useWebSocketAdapter(new RedisIoAdapter(app));
   app.enableShutdownHooks(); // closes the DB pool and Redis on Ctrl+C / SIGTERM

@@ -18,6 +18,7 @@ import { ProfilesService } from '../profiles/profiles.service';
 import { dhakaMidnightAfter } from './cursor';
 import { DiscoverService } from './discover.service';
 import { bestMatchKey, discoverKeys } from './keys';
+import { AuditService } from '../audit/audit.module';
 import { RealtimeService } from '../realtime/realtime.service';
 
 export const SHOTS_PER_DAY = 20;
@@ -25,6 +26,10 @@ const shotsKey = (userId: string, day: string) => `shots:${userId}:${day}`;
 const pair = (x: string, y: string): [string, string] => (x < y ? [x, y] : [y, x]);
 
 export type ShotResult = { matched: boolean; matchId: string | null; shotsLeft: number };
+
+
+/** Who did it from where, for the audit log. */
+type Meta = { ip?: string | null; userAgent?: string | null };
 
 @Injectable()
 export class InterestsService {
@@ -37,6 +42,7 @@ export class InterestsService {
     private readonly discover: DiscoverService,
     // Absent in the worker (no sockets there).
     @Optional() private readonly realtime?: RealtimeService,
+    @Optional() private readonly audit?: AuditService,
   ) {}
 
   /**
@@ -44,7 +50,7 @@ export class InterestsService {
    * costs no quota. The ordered pair is locked first, so two mutual shots at the same moment
    * still see each other and make exactly one match.
    */
-  async shoot(me: string, target: string): Promise<ShotResult> {
+  async shoot(me: string, target: string, meta: Meta = {}): Promise<ShotResult> {
     if (me === target) throw new UnprocessableEntityException({ message: "You can't shoot your shot at yourself. Self-love is great, though.", code: 'self' });
     await this.discover.viewer(me);
     await this.assertReachable(me, target);
@@ -67,6 +73,7 @@ export class InterestsService {
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${a} || ${b}))`);
       const inserted = await tx.insert(interests).values({ fromId: me, toId: target }).onConflictDoNothing().returning();
       if (inserted.length === 0) return null; // a parallel identical request won
+      await this.audit?.log({ actorId: me, actorRole: 'user', action: 'shot.sent', targetType: 'user', targetId: target, ...meta }, tx);
       const [back] = await tx
         .select({ x: sql`1` })
         .from(interests)
@@ -87,6 +94,10 @@ export class InterestsService {
         .returning({ id: matches.id });
       const matchId = match?.id ?? (await this.activeMatchId(me, target, tx));
       if (match) {
+        await this.audit?.log(
+          { actorId: me, actorRole: 'user', action: 'match.created', targetType: 'match', targetId: matchId ?? undefined, data: { users: [a, b] }, ...meta },
+          tx,
+        );
         await tx.insert(notifications).values([
           { userId: target, type: 'match', actorId: me, data: { matchId } },
           { userId: me, type: 'match', actorId: target, data: { matchId } },
@@ -170,7 +181,7 @@ export class InterestsService {
   // ---------- block, unmatch, my matches ----------
 
   /** Block: they vanish from my lists and I from theirs, both ways; any match and shots end. */
-  async block(me: string, target: string): Promise<void> {
+  async block(me: string, target: string, meta: Meta = {}): Promise<void> {
     if (me === target) throw new UnprocessableEntityException({ message: "You can't block yourself.", code: 'self' });
     const [exists] = await this.db.select({ id: users.id }).from(users).where(eq(users.id, target));
     if (!exists) throw new NotFoundException('This profile is not available.');
@@ -184,6 +195,10 @@ export class InterestsService {
         .where(and(eq(matches.userA, a), eq(matches.userB, b), isNull(matches.unmatchedAt)))
         .returning({ id: matches.id });
       await this.dropShots(tx, me, target);
+      await this.audit?.log(
+        { actorId: me, actorRole: 'user', action: 'user.blocked', targetType: 'user', targetId: target, data: { endedMatches: ended.map((m) => m.id) }, ...meta },
+        tx,
+      );
       return ended;
     });
     for (const m of closed) this.realtime?.closeMatch(m.id, [me, target]);
@@ -207,7 +222,7 @@ export class InterestsService {
   }
 
   /** Unmatch: the match ends and both shots are forgotten, so either can start over later. */
-  async unmatch(me: string, matchId: string): Promise<void> {
+  async unmatch(me: string, matchId: string, meta: Meta = {}): Promise<void> {
     const ended = await this.db.transaction(async (tx) => {
       const [m] = await tx
         .update(matches)
@@ -216,6 +231,10 @@ export class InterestsService {
         .returning();
       if (!m) return null;
       await this.dropShots(tx, m.userA, m.userB);
+      await this.audit?.log(
+        { actorId: me, actorRole: 'user', action: 'match.ended', targetType: 'match', targetId: m.id, data: { users: [m.userA, m.userB], by: 'unmatch' }, ...meta },
+        tx,
+      );
       return m;
     });
     if (!ended) throw new NotFoundException('That match was not found.');

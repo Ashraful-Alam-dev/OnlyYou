@@ -7,7 +7,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
-import { api, errorText } from "@/lib/client-api";
+import { api, errorText, withRetry } from "@/lib/client-api";
 import { type ChatListItem, type ChatMessage, shortTime } from "@/lib/chat";
 import { useRealtime, useSocketEvent } from "@/lib/realtime";
 import { cn } from "@/lib/utils";
@@ -39,7 +39,10 @@ export function ChatList() {
 
   const load = useCallback(async () => {
     try {
-      const { items } = await api<{ items: ChatListItem[] }>("/chats");
+      // A first load that hits a restarting api retries by itself instead of waiting for a reconnect.
+      const { items } = await withRetry(() =>
+        api<{ items: ChatListItem[] }>("/chats"),
+      );
       setState({ status: "ready", items });
     } catch (err) {
       setState((s) =>

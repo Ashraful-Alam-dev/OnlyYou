@@ -36,13 +36,39 @@ export class RedisService implements OnApplicationShutdown {
     this.client.on('error', (err) => this.logger.warn(err.message));
   }
 
-  /** Connects on first use; later calls are no-ops. */
+  /**
+   * Connects on first use and waits while a connect or reconnect is under way, so requests that
+   * arrive together right after boot (or during a reconnect) all get a ready client instead of
+   * "Stream isn't writeable" (the offline queue is off). Gives up after 5 s: Redis is down.
+   */
   async ready(): Promise<Redis> {
-    if (this.client.status === 'wait' || this.client.status === 'end') {
-      await this.client.connect();
+    const c = this.client;
+    if (c.status === 'ready') return c;
+    if (c.status === 'wait' || c.status === 'end') {
+      this.connecting ??= c.connect().finally(() => {
+        this.connecting = null;
+      });
+      await this.connecting;
+      return c;
     }
-    return this.client;
+    // connecting / connect / reconnecting: wait for "ready" or give up.
+    await new Promise<void>((resolve, reject) => {
+      const done = (err?: Error) => {
+        clearTimeout(timer);
+        c.off('ready', onReady);
+        c.off('end', onEnd);
+        if (err) reject(err);
+        else resolve();
+      };
+      const onReady = () => done();
+      const onEnd = () => done(new Error('Redis connection ended'));
+      const timer = setTimeout(() => done(new Error('Redis not ready within 5 s')), 5000);
+      c.once('ready', onReady);
+      c.once('end', onEnd);
+    });
+    return c;
   }
+  private connecting: Promise<void> | null = null;
 
   /**
    * Cache-aside: return the cached JSON, or run `load`, store it for `ttlSeconds` and return it.

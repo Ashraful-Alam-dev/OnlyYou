@@ -7,7 +7,13 @@ import {
   Logger,
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
+import type { AuditService } from '../audit/audit.module';
 import { TooManyRequestsException } from './rate-limit';
+
+/** Failures worth an audit row: server errors, refusals and rate limits (D-031). */
+const AUDITED = (status: number) => status >= 500 || status === 403 || status === 429;
+/** The same failure (status, route, user or IP) is written at most once a minute per process. */
+const AUDIT_EVERY_MS = 60_000;
 
 // PostgreSQL or Redis can't be reached. Not a bug, so we answer 503 "try again".
 const UNAVAILABLE = new Set([
@@ -34,6 +40,10 @@ function codeOf(err: unknown): string | undefined {
 @Catch()
 export class ErrorFilter implements ExceptionFilter {
   private readonly logger = new Logger('Errors');
+  private readonly lastAudit = new Map<string, number>();
+
+  /** Without `audit` (unit tests, the worker) failures are only logged. */
+  constructor(private readonly audit?: AuditService) {}
 
   catch(err: unknown, host: ArgumentsHost) {
     const res = host.switchToHttp().getResponse<Response>();
@@ -42,7 +52,35 @@ export class ErrorFilter implements ExceptionFilter {
     if (err instanceof TooManyRequestsException) {
       res.setHeader('Retry-After', String(err.retryAfterSeconds));
     }
+    if (res.headersSent) return; // a handler already answered; never write twice
     res.status(status).json(body);
+    this.auditFailure(req, status, body);
+  }
+
+  /** Best effort, after the answer is sent: an audit failure never changes the response. */
+  private auditFailure(req: Request, status: number, body: Record<string, unknown>) {
+    if (!this.audit || !AUDITED(status)) return;
+    // The route pattern (/api/users/:id), not the URL, so ids don't make every row unique.
+    const route = (req.route as { path?: string } | undefined)?.path;
+    const path = route ? `${req.baseUrl}${route}` : req.path;
+    const auth = (req as Request & { auth?: { sub?: string; role?: string } }).auth;
+    const key = `${status} ${req.method} ${path} ${auth?.sub ?? req.ip}`;
+    const now = Date.now();
+    if (now - (this.lastAudit.get(key) ?? 0) < AUDIT_EVERY_MS) return;
+    if (this.lastAudit.size > 5000) this.lastAudit.clear();
+    this.lastAudit.set(key, now);
+    void this.audit
+      .log({
+        actorId: auth?.sub ?? null,
+        actorRole: auth?.role ?? null,
+        action: 'api.request_failed',
+        targetType: 'route',
+        targetId: `${req.method} ${path}`,
+        data: { status, code: typeof body.code === 'string' ? body.code : undefined, message: body.message },
+        ip: req.ip ?? null,
+        userAgent: req.get('user-agent') ?? null,
+      })
+      .catch((e: Error) => this.logger.warn(`audit of a failed request skipped: ${e.message}`));
   }
 
   private toResponse(err: unknown, req: Request): { status: number; body: Record<string, unknown> } {

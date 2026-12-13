@@ -184,6 +184,12 @@ describe('sessions and cookies', () => {
     expect(audit.some((a) => a.actorId === user.id)).toBe(true);
   });
 
+  it('refresh with no cookie: a clean 401 that clears the cookies', async () => {
+    const res = await api().post('/api/auth/refresh').expect(401);
+    expect(res.body).toMatchObject({ statusCode: 401, code: 'unauthenticated' });
+    expect(String(res.headers['set-cookie'])).toContain('oy_at=;');
+  });
+
   it('two parallel refreshes with the same token: exactly one succeeds, the session survives', async () => {
     const jar = await verifiedUser('tabs@du.ac.bd');
     const results = await Promise.all(

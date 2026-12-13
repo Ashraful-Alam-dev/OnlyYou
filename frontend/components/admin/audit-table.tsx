@@ -65,6 +65,19 @@ function sentence(r: AuditRow): string {
       return "An old login was reused, so all their logins were ended";
     case "report.created":
       return `Reported ${who}${d.reason ? ` for ${REASONS[str(d.reason)] ?? str(d.reason)}` : ""}`;
+    case "shot.sent":
+      return `Shot their shot at ${who}`;
+    case "match.created":
+      return "Matched";
+    case "match.ended":
+      return "Unmatched";
+    case "user.blocked":
+      return `Blocked ${who}`;
+    case "api.request_failed": {
+      const status = num(d.status);
+      const what = status >= 500 ? "Server error" : status === 429 ? "Rate limited" : "Refused";
+      return `${what} (${status}) on ${r.targetId ?? "a request"}${d.code ? `: ${str(d.code)}` : ""}`;
+    }
     case "report.auto_hide":
       return `${who} was hidden after ${num(d.reporters)} reports`;
     case "admin.user_suspend":

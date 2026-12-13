@@ -66,12 +66,12 @@ Signed upload straight from the browser to **private** storage (the file never p
 WebSocket (Socket.IO). Only between matched users. Text messages, history with cursor pagination, typing indicator, online dot, read receipts. Messages are stored in PostgreSQL.
 
 ### 9. Report and block
-Report a user (or a message) with a reason: fake profile · harassment · inappropriate photo · spam · underage · other. 3 open reports from different users in 24 h → the profile is hidden until an admin reviews it.
+Report a user, or a message they sent you, with a reason: fake profile · harassment · inappropriate photo · spam · underage · other. 3 open reports from different users in 24 h → the profile is hidden until an admin reviews it.
 
 ### 10. Admin panel
 - Demography: users by university, division, district, gender, department, session, age group, objective; sign-ups per day.
 - University requests: approve (adds the university and its domain) or dismiss.
-- Matches (pairs): total, per day, messages per day.
+- Matches (pairs): total, per day. Messages per day: later (D-031).
 - Reports: queue, review (dismiss / warn / suspend).
 - Suspend a user (until a date, with a reason), lift a suspension.
 - Soft delete a user (`deleted_at`), restore within 30 days.
@@ -83,7 +83,7 @@ Report a user (or a message) with a reason: fake profile · harassment · inappr
 | **Rizz level** label on the profile ring | C2 |
 | **Hide my campus**: off · my department · my whole university — those people don't see me and I don't see them | C3 (one more SQL condition) |
 | **Pause profile** (ghost mode, e.g. exam season): hidden from lists and search, chats stay | C2 setting, C3 filter |
-| **Blind date blur**: photos of `blind_date` users are delivered blurred until both sides have sent 10 messages | C2 URLs, C4 unlock |
+| **Blind date blur**: photos of `blind_date` users are always delivered blurred, also after a match and in chat (D-029, D-031) | C2 URLs |
 | **Photo suggestion from PDF**: if the PDF has a face, offer it as the profile photo (Cloudinary face crop) | C3 |
 | **Icebreakers** in an empty chat (based on shared hobbies) | C4 |
 | **Cupid drop**: daily notification with 3 best matches | C4 scheduler |

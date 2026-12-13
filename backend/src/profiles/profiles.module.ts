@@ -1,14 +1,14 @@
 import { Body, Controller, Get, Module, Param, ParseUUIDPipe, Patch, UseGuards } from '@nestjs/common';
 import { AuthModule } from '../auth/auth.module';
 import { EmbeddingsQueueModule } from '../matching/embeddings.queue';
-import { Auth, NotSuspendedGuard, Public, VerifiedGuard } from '../auth/guards';
+import { Auth, MembersOnlyGuard, NotSuspendedGuard, Public, VerifiedGuard } from '../auth/guards';
 import type { AccessClaims } from '../auth/tokens';
 import { UpdateProfileDto, UpdateSettingsDto } from './dto';
 import { ProfilesService } from './profiles.service';
 
 /** /api/me/*: my own profile and settings. */
 @Controller('me')
-@UseGuards(VerifiedGuard, NotSuspendedGuard)
+@UseGuards(MembersOnlyGuard, VerifiedGuard, NotSuspendedGuard)
 export class MeController {
   constructor(private readonly profiles: ProfilesService) {}
 
@@ -30,7 +30,7 @@ export class MeController {
 
 /** /api/users/:id: someone else's profile, through the privacy filter. */
 @Controller('users')
-@UseGuards(VerifiedGuard, NotSuspendedGuard)
+@UseGuards(MembersOnlyGuard, VerifiedGuard, NotSuspendedGuard)
 export class UsersController {
   constructor(private readonly profiles: ProfilesService) {}
 

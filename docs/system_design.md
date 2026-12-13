@@ -370,12 +370,13 @@ Rules: cache only after the DB commit; delete (not update) on change; never cach
 - Email domain rule + OTP; 18+ enforced in the DB too.
 - Passwords: argon2id. Tokens: httpOnly, Secure, SameSite=Lax cookies; refresh rotation with reuse detection.
 - Privacy filter in one function `toPublicProfile(profile, viewer, relation)` used by every endpoint that returns a user; date of birth is never sent to others (age only).
-- Photos private by default (signed URLs only); blind-date photos are delivered blurred (`e_blur:2000`) until both sides have sent 10 messages.
+- Photos private by default (signed URLs only); blind-date photos are always delivered blurred (`e_blur:2000`), also after a match and in chat (D-029, D-031).
 - Every list and search excludes blocked, suspended, deleted, hidden and paused users.
 - Rate limits: signup, OTP, login, shots, best-match, report, messages.
 - Validation: `class-validator` DTOs, `whitelist + forbidNonWhitelisted`.
 - Admins cannot read chats; a report on a message stores a copy of that message only.
-- Audit: login success/fail, password change, account delete, every admin action.
+- Audit: login success/fail, password change, account delete, every admin action, shots, matches, unmatch, blocks, reports, and failed requests (5xx, 403, 429; once a minute per user and route) (D-031).
+- Admins don't use the member app: member routes answer 403 `members_only` for the admin role (D-031).
 
 ## 9. Failures
 | Failure | What happens |
