@@ -2,7 +2,7 @@ import { Body, Controller, HttpCode, Inject, Injectable, Logger, Module, Post, U
 import { IsBoolean, IsOptional } from 'class-validator';
 import { eq, sql } from 'drizzle-orm';
 import { AuthModule } from '../auth/auth.module';
-import { Auth, NotSuspendedGuard, VerifiedGuard } from '../auth/guards';
+import { Auth, MembersOnlyGuard, NotSuspendedGuard, VerifiedGuard } from '../auth/guards';
 import type { AccessClaims } from '../auth/tokens';
 import { RateLimitService } from '../common/rate-limit';
 import type { Division } from '../common/bangladesh';
@@ -189,7 +189,7 @@ class BestMatchDto {
 
 /** /api/match/best */
 @Controller('match')
-@UseGuards(VerifiedGuard, NotSuspendedGuard)
+@UseGuards(MembersOnlyGuard, VerifiedGuard, NotSuspendedGuard)
 export class BestMatchController {
   constructor(private readonly best: BestMatchService) {}
 

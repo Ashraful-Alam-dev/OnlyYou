@@ -41,10 +41,12 @@ const WS_URL = process.env.NEXT_PUBLIC_WS_URL ?? "http://localhost:4100";
 const PING_MS = 25_000;
 const MAX_BACKOFF_MS = 30_000;
 
-async function fetchTicket(): Promise<string | null> {
+/** A ticket, null (try again later) or "refused" (403: suspended, or an admin; retrying won't help). */
+async function fetchTicket(): Promise<string | null | "refused"> {
   const ask = () => fetch("/api/realtime/ticket", { method: "POST", credentials: "same-origin" });
   let res = await ask();
   if (res.status === 401 && (await renewSession())) res = await ask();
+  if (res.status === 403) return "refused";
   if (!res.ok) return null;
   return ((await res.json()) as { ticket: string }).ticket;
 }
@@ -61,6 +63,7 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!enabled) return;
     let stopped = false;
+    let refused = false;
     let attempt = 0;
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -70,7 +73,10 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
       // Called before every connection attempt, so each one carries a brand-new ticket.
       auth: (cb) => {
         fetchTicket()
-          .then((ticket) => cb({ ticket }))
+          .then((ticket) => {
+            refused = ticket === "refused";
+            cb({ ticket: refused ? null : ticket });
+          })
           .catch(() => cb({ ticket: null }));
       },
       reconnectionDelay: 1000,
@@ -107,7 +113,7 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
     });
     socket.on("connect_error", (err: Error & { data?: { code?: string } }) => {
       if (stopped) return;
-      if (err.data?.code === "not_allowed") {
+      if (err.data?.code === "not_allowed" || refused) {
         setStatus("blocked");
         return;
       }

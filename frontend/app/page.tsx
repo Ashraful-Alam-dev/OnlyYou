@@ -1,3 +1,4 @@
+import { AdminsOut } from "@/components/auth/admins-out";
 import { HeartHandshakeIcon, MapPinIcon, MessageCircleHeartIcon, ShieldCheckIcon, SparklesIcon } from "lucide-react";
 import { HeroActions } from "@/components/brand/hero-actions";
 import { FloatingHearts } from "@/components/brand/floating-hearts";
@@ -37,6 +38,7 @@ const FEATURES = [
 export default function Home() {
   return (
     <div className="bg-love">
+      <AdminsOut />
       <section className="relative mx-auto grid max-w-6xl items-center gap-12 px-4 py-16 md:grid-cols-2 md:py-24">
         <FloatingHearts />
         <FadeIn className="relative space-y-6">

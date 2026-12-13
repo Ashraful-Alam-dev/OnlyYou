@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Post, Req, Res, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Post, Req, Res, UnauthorizedException, UseGuards } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { RateLimitService } from '../common/rate-limit';
 import { requestMeta } from '../common/request-meta';
@@ -69,7 +69,8 @@ export class AuthController {
     const token = readRefreshCookie(req);
     if (!token) {
       clearSessionCookies(res);
-      return res.status(401).json({ statusCode: 401, message: 'Please log in.', code: 'unauthenticated' });
+      // Thrown, not sent: with passthrough, Nest would also try to send whatever we return.
+      throw new UnauthorizedException({ message: 'Please log in.', code: 'unauthenticated' });
     }
     try {
       this.setCookies(res, await this.sessions.rotate(token, requestMeta(req)));

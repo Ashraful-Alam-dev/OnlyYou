@@ -1,6 +1,6 @@
 import { Body, Controller, Delete, HttpCode, Module, Param, ParseUUIDPipe, Post, Put, UseGuards } from '@nestjs/common';
 import { AuthModule } from '../auth/auth.module';
-import { Auth, NotSuspendedGuard, VerifiedGuard } from '../auth/guards';
+import { Auth, MembersOnlyGuard, NotSuspendedGuard, VerifiedGuard } from '../auth/guards';
 import type { AccessClaims } from '../auth/tokens';
 import { ConfirmUploadDto, ReorderPhotosDto, SignUploadDto } from '../profiles/dto';
 import { ImportsModule } from '../imports/imports.service';
@@ -9,7 +9,7 @@ import { UploadsService } from './uploads.service';
 
 /** /api/uploads/*: sign → (browser uploads to Cloudinary) → confirm. */
 @Controller('uploads')
-@UseGuards(VerifiedGuard, NotSuspendedGuard)
+@UseGuards(MembersOnlyGuard, VerifiedGuard, NotSuspendedGuard)
 export class UploadsController {
   constructor(private readonly uploads: UploadsService) {}
 
@@ -28,7 +28,7 @@ export class UploadsController {
 
 /** /api/me/photos: order and delete. */
 @Controller('me/photos')
-@UseGuards(VerifiedGuard, NotSuspendedGuard)
+@UseGuards(MembersOnlyGuard, VerifiedGuard, NotSuspendedGuard)
 export class PhotosController {
   constructor(private readonly uploads: UploadsService) {}
 

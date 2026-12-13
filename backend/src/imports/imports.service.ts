@@ -3,7 +3,7 @@ import { Controller, Get, Inject, Injectable, Logger, Module, NotFoundException,
 import type { Queue } from 'bullmq';
 import { and, eq } from 'drizzle-orm';
 import { AuthModule } from '../auth/auth.module';
-import { Auth, NotSuspendedGuard, VerifiedGuard } from '../auth/guards';
+import { Auth, MembersOnlyGuard, NotSuspendedGuard, VerifiedGuard } from '../auth/guards';
 import type { AccessClaims } from '../auth/tokens';
 import type { Db } from '../db/client';
 import { DB } from '../db/database.module';
@@ -73,7 +73,7 @@ export class ImportsService {
 
 /** /api/me/imports/:id: poll the reading, then review. */
 @Controller('me/imports')
-@UseGuards(VerifiedGuard, NotSuspendedGuard)
+@UseGuards(MembersOnlyGuard, VerifiedGuard, NotSuspendedGuard)
 export class ImportsController {
   constructor(private readonly imports: ImportsService) {}
 

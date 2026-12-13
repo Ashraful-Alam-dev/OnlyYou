@@ -10,7 +10,7 @@ import type { Pool } from 'pg';
 import { SessionsService } from '../src/auth/sessions.service';
 import { DB } from '../src/db/database.module';
 import { dhakaToday } from '../src/common/dhaka-time';
-import { blocks, matches, messages, photos, profiles, uploads, users } from '../src/db/schema';
+import { blocks, matches, messages, photos, profiles, reports, uploads, users } from '../src/db/schema';
 import { bootApp, resetDb, resetRedis, testDb } from './helpers';
 
 const { db, pool } = testDb();
@@ -198,6 +198,46 @@ describe('live chat', () => {
     const matchId = await matchOf(x, y);
     const info = (await request(app.getHttpServer()).get(`/api/chats/${matchId}`).set('Cookie', x.cookie).expect(200)).body;
     expect(info).toMatchObject({ blind: true, other: { photoMode: 'blurred' } });
+  });
+
+  it('a message they sent me can be reported; the report keeps a copy of that message only', async () => {
+    const x = await make({ gender: 'man', interestedIn: ['woman'] });
+    const y = await make();
+    const z = await make();
+    const matchId = await matchOf(x, y);
+    const [mine] = await db.insert(messages).values({ matchId, senderId: x.id, clientId: randomUUID(), body: 'hi there' }).returning({ id: messages.id });
+    const [bad] = await db.insert(messages).values({ matchId, senderId: y.id, clientId: randomUUID(), body: 'something nasty' }).returning({ id: messages.id });
+    const post = (u: U, body: object) => request(app.getHttpServer()).post('/api/reports').set('Cookie', u.cookie).send(body);
+
+    // Not theirs, not my chat, or no such message: refused, nothing stored.
+    await post(x, { userId: y.id, reason: 'harassment', messageId: mine.id }).expect(404);
+    await post(z, { userId: y.id, reason: 'harassment', messageId: bad.id }).expect(404);
+    await post(x, { userId: y.id, reason: 'harassment', messageId: 999_999 }).expect(404);
+    await post(x, { userId: y.id, reason: 'harassment', messageId: 'abc' }).expect(400);
+    expect(await db.select().from(reports)).toHaveLength(0);
+
+    await post(x, { userId: y.id, reason: 'harassment', details: 'see message', messageId: bad.id }).expect(200, { reported: true, already: false });
+    const [r] = await db.select().from(reports);
+    expect(r).toMatchObject({ reporterId: x.id, reportedId: y.id, messageId: bad.id, messageCopy: 'something nasty', reason: 'harassment' });
+
+    // The admin queue shows the copy.
+    await db.update(users).set({ role: 'admin' }).where(eq(users.id, z.id));
+    const admin = await app.get(SessionsService).start({ id: z.id, role: 'admin' });
+    const queue = (await request(app.getHttpServer()).get('/api/admin/reports').set('Cookie', `oy_at=${admin.access}`).expect(200)).body;
+    expect(queue.items[0]).toMatchObject({ messageCopy: 'something nasty', reported: { id: y.id } });
+  });
+
+  it('a message report adds its message to my open profile report of the same person', async () => {
+    const x = await make({ gender: 'man', interestedIn: ['woman'] });
+    const y = await make();
+    const matchId = await matchOf(x, y);
+    const [bad] = await db.insert(messages).values({ matchId, senderId: y.id, clientId: randomUUID(), body: 'spam link' }).returning({ id: messages.id });
+    const post = (body: object) => request(app.getHttpServer()).post('/api/reports').set('Cookie', x.cookie).send(body);
+    await post({ userId: y.id, reason: 'spam' }).expect(200, { reported: true, already: false });
+    await post({ userId: y.id, reason: 'spam', messageId: bad.id }).expect(200, { reported: true, already: true });
+    const rows = await db.select().from(reports);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ messageId: bad.id, messageCopy: 'spam link' });
   });
 });
 

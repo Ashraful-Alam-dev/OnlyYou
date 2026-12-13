@@ -22,7 +22,10 @@ export async function serverApi<T>(path: string, returnPath: string): Promise<T>
     cache: "no-store",
   });
   if (res.status === 401) redirect(renew);
-  if (res.status === 403) redirect("/login?reason=suspended");
+  if (res.status === 403) {
+    const body = (await res.json().catch(() => ({}))) as { code?: string };
+    redirect(body.code === "members_only" ? "/admin" : "/login?reason=suspended");
+  }
   if (res.status === 404) notFound();
   if (!res.ok) throw new Error(`API answered ${res.status}`);
   return (await res.json()) as T;

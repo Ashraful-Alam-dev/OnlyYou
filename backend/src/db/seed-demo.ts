@@ -3,7 +3,7 @@
 //   and best match have people to show;
 // - social handles on some students;
 // - demo accounts (SEED_DEMO_PASSWORD, default in .env.example): Rafi and Nusrat are matched, Rafi also has a blind-date
-//   match and three admirers; a demo admin sees an auto-hidden profile, open reports and a
+//   match and three admirers; the dev admin (SEED_ADMIN_EMAIL, D-030) sees an auto-hidden profile, open reports and a
 //   university request.
 // Safe to run twice: everything is skipped when it is already there.
 import { v2 as cloudinary } from 'cloudinary';
@@ -38,6 +38,8 @@ async function main() {
   const account = async (email: string, role: 'user' | 'admin', profile: Partial<typeof profiles.$inferInsert> & { name: string; dob: string }) => {
     const [u] = await db.insert(users).values({ email, passwordHash: hash, role, emailVerifiedAt: new Date() }).onConflictDoNothing().returning({ id: users.id });
     if (u) await db.insert(profiles).values({ userId: u.id, ...profile });
+    // An existing demo account gets the demo password and role back, so the documented login always works.
+    else await db.update(users).set({ passwordHash: hash, role }).where(eq(users.email, email));
     const [row] = await db.select({ id: users.id }).from(users).where(eq(users.email, email));
     return row.id;
   };

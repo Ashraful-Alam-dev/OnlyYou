@@ -1,9 +1,11 @@
-import { Body, Controller, Delete, Get, HttpCode, Module, Param, ParseUUIDPipe, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Module, Param, ParseUUIDPipe, Post, Query, Req, UseGuards } from '@nestjs/common';
+import type { Request } from 'express';
 import { Type } from 'class-transformer';
 import { ArrayMaxSize, IsArray, IsIn, IsInt, IsOptional, IsString, Max, Min } from 'class-validator';
 import { AuthModule } from '../auth/auth.module';
-import { Auth, NotSuspendedGuard, VerifiedGuard } from '../auth/guards';
+import { Auth, MembersOnlyGuard, NotSuspendedGuard, VerifiedGuard } from '../auth/guards';
 import type { AccessClaims } from '../auth/tokens';
+import { requestMeta } from '../common/request-meta';
 import { objective } from '../db/schema';
 import { ProfilesModule } from '../profiles/profiles.module';
 import { DiscoverService, NEAR_VALUES } from './discover.service';
@@ -30,7 +32,7 @@ const uuid = new ParseUUIDPipe();
 
 /** /api/discover: the list of people (system_design.md §4.4). */
 @Controller('discover')
-@UseGuards(VerifiedGuard, NotSuspendedGuard)
+@UseGuards(MembersOnlyGuard, VerifiedGuard, NotSuspendedGuard)
 export class DiscoverController {
   constructor(private readonly discover: DiscoverService) {}
 
@@ -42,14 +44,14 @@ export class DiscoverController {
 
 /** Shots, matches and blocks. */
 @Controller()
-@UseGuards(VerifiedGuard, NotSuspendedGuard)
+@UseGuards(MembersOnlyGuard, VerifiedGuard, NotSuspendedGuard)
 export class InterestsController {
   constructor(private readonly interests: InterestsService) {}
 
   @Post('interests/:userId')
   @HttpCode(200)
-  shoot(@Auth() auth: AccessClaims, @Param('userId', uuid) userId: string) {
-    return this.interests.shoot(auth.sub, userId);
+  shoot(@Auth() auth: AccessClaims, @Param('userId', uuid) userId: string, @Req() req: Request) {
+    return this.interests.shoot(auth.sub, userId, requestMeta(req));
   }
 
   @Get('interests/left')
@@ -64,8 +66,8 @@ export class InterestsController {
 
   @Delete('matches/:matchId')
   @HttpCode(204)
-  unmatch(@Auth() auth: AccessClaims, @Param('matchId', uuid) matchId: string) {
-    return this.interests.unmatch(auth.sub, matchId);
+  unmatch(@Auth() auth: AccessClaims, @Param('matchId', uuid) matchId: string, @Req() req: Request) {
+    return this.interests.unmatch(auth.sub, matchId, requestMeta(req));
   }
 
   @Get('blocks')
@@ -75,8 +77,8 @@ export class InterestsController {
 
   @Post('blocks/:userId')
   @HttpCode(204)
-  block(@Auth() auth: AccessClaims, @Param('userId', uuid) userId: string) {
-    return this.interests.block(auth.sub, userId);
+  block(@Auth() auth: AccessClaims, @Param('userId', uuid) userId: string, @Req() req: Request) {
+    return this.interests.block(auth.sub, userId, requestMeta(req));
   }
 
   @Delete('blocks/:userId')

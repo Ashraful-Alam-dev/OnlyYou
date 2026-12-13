@@ -13,10 +13,17 @@ export function ChatShell({ children }: { children: React.ReactNode }) {
   const inChat = usePathname().startsWith("/chats/");
   return (
     <div className="mx-auto flex h-[calc(100dvh-3.5rem)] w-full max-w-6xl overflow-hidden md:border-x">
-      <aside className={cn("w-full shrink-0 border-r md:block md:w-80 lg:w-96", inChat && "hidden")}>
+      <aside
+        className={cn(
+          "w-full shrink-0 border-r md:block md:w-80 lg:w-96",
+          inChat && "hidden",
+        )}
+      >
         <ChatList />
       </aside>
-      <section className={cn("min-w-0 flex-1", !inChat && "hidden md:block")}>{children}</section>
+      <section className={cn("min-w-0 flex-1", !inChat && "hidden md:block")}>
+        {children}
+      </section>
     </div>
   );
 }
