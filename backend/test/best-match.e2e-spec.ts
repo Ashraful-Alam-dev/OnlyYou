@@ -48,7 +48,7 @@ async function make(o: Opts = {}): Promise<U> {
     interestedIn: ['man'],
     ageMin: 20,
     ageMax: 25,
-    objective: 'long_term',
+    objectives: ['long_term'],
     universitySlug: 'du',
     department: 'CSE',
     division: 'dhaka',
@@ -159,9 +159,9 @@ describe('hard filters and location', () => {
   it('hold even when every vector is identical (incl. location `must` and blocks)', async () => {
     const me = await man({ locationScope: 'same_division', locationPriority: 'must' });
     const ok = await make();
-    const blind = await make({ objective: 'blind_date' }); // blind date fits any objective
+    const blind = await make({ objectives: ['blind_date'] }); // blind date fits any objective
     const hidden = await Promise.all([
-      make({ objective: 'casual' }), // not compatible with long term
+      make({ objectives: ['casual'] }), // not compatible with long term
       make({ interestedIn: ['woman'] }),
       make({ dob: dobForAge(28) }),
       make({ division: 'sylhet', district: 'Sylhet' }), // outside my `must`

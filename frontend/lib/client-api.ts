@@ -67,37 +67,63 @@ export async function api<T>(path: string, { method = "GET", body }: Options = {
   const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
   if (!res.ok) {
     const message =
-      typeof data.message === "string" ? data.message : "Oops, Cupid tripped over a cable. Please try again.";
+      typeof data.message === "string" ? data.message : "Something went wrong. Try again.";
     throw new ApiError(res.status, message, data);
   }
   return data as T;
 }
 
-/** Map api validation messages ("phone must …") to the form field they start with. */
+const sentence = (text: string) => {
+  const t = text.trim();
+  if (!t) return "";
+  const s = t.charAt(0).toUpperCase() + t.slice(1);
+  return /[.!?]$/.test(s) ? s : `${s}.`;
+};
+
+/** "phone must look like 017…" → ["phone", "must look like 017…"]. */
+function splitField(msg: string): [string, string] {
+  const space = msg.indexOf(" ");
+  return space === -1 ? [msg, ""] : [msg.slice(0, space), msg.slice(space + 1)];
+}
+
+/**
+ * Map api validation messages ("phone must …") to the form field they start with. The text drops
+ * the field name, since it sits under that field: "Must look like 01712345678."
+ */
 export function fieldErrors(err: unknown): Record<string, string> {
   if (!(err instanceof ApiError)) return {};
   const out: Record<string, string> = {};
   for (const msg of err.fields) {
-    const name = msg.split(" ")[0];
-    out[name] ??= msg.charAt(0).toUpperCase() + msg.slice(1) + ".";
+    const [name, rest] = splitField(msg);
+    out[name] ??= sentence(rest) || "Not valid.";
   }
   return out;
 }
 
-/** A friendly toast line for any error. */
-export function errorText(err: unknown): string {
+/**
+ * A short toast line for any error. Pass `highlighted` when the form shows `fieldErrors` under its
+ * inputs, so a validation error only points at them.
+ */
+export function errorText(err: unknown, { highlighted = false }: { highlighted?: boolean } = {}): string {
   if (err instanceof ApiError) {
     if (err.status === 429 && err.retryAfter) {
       const mins = Math.ceil(err.retryAfter / 60);
       return `${err.message} (try again in ${err.retryAfter < 90 ? `${err.retryAfter} s` : `${mins} min`})`;
     }
+    if (err.fields.length) {
+      if (highlighted) return "Check the highlighted fields.";
+      // "interestedIn needs …" → "Interested in needs …"
+      const [name, rest] = splitField(err.fields[0]);
+      const label = name.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase();
+      return sentence(`${label} ${rest}`);
+    }
     return err.message;
   }
-  return "Can't reach OnlyYou. Check your internet and try again.";
+  return "Can't connect. Check your internet.";
 }
 
 /** Only same-site relative paths, so ?next= can't send anyone to another website. */
-export function safeNext(next: string | null | undefined, fallback = "/onboarding"): string {
+export function safeNext(next: string | null | undefined, fallback = "/discover"): string {
   return next && next.startsWith("/") && !next.startsWith("//") && !next.startsWith("/\\") ? next : fallback;
 }
 

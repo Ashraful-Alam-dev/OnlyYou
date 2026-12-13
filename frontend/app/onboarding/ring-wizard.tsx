@@ -22,7 +22,7 @@ export function RingWizard({ profile }: { profile: MyProfile }) {
     <FadeIn>
       <Card>
         <CardHeader className="text-center">
-          <CardTitle className="text-2xl">Hey {profile.name.split(" ")[0]}! 💘</CardTitle>
+          <CardTitle className="text-2xl">Hi, {profile.name.split(" ")[0]}</CardTitle>
           <CardDescription>
             {profile.university?.name ?? "OnlyYou HQ"} · {profile.email}
           </CardDescription>
@@ -32,10 +32,10 @@ export function RingWizard({ profile }: { profile: MyProfile }) {
             <ProfileRing groups={ringGroups(completion)} size={260} stroke={20} label={completion.rizz} onSelect={jump} />
             <p className="mt-3 text-center text-sm text-muted-foreground">
               {profile.settings.paused
-                ? "Ghost mode is on: nobody new can find you. Turn it off in Privacy. 👻"
+                ? "Ghost mode is on. Turn it off in Privacy."
                 : discoverable
-                  ? "You're discoverable. Cupid has your file. 🏹"
-                  : "Reach 60% with a profile photo and people can find you. Tap an arc to fill it."}
+                  ? "You're visible in Discover."
+                  : "Reach 60% and add a photo to be found. Tap an arc."}
             </p>
           </div>
 

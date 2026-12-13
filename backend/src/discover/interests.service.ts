@@ -3,6 +3,7 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
   ServiceUnavailableException,
   UnprocessableEntityException,
 } from '@nestjs/common';
@@ -17,6 +18,7 @@ import { ProfilesService } from '../profiles/profiles.service';
 import { dhakaMidnightAfter } from './cursor';
 import { DiscoverService } from './discover.service';
 import { bestMatchKey, discoverKeys } from './keys';
+import { RealtimeService } from '../realtime/realtime.service';
 
 export const SHOTS_PER_DAY = 20;
 const shotsKey = (userId: string, day: string) => `shots:${userId}:${day}`;
@@ -33,6 +35,8 @@ export class InterestsService {
     private readonly redis: RedisService,
     private readonly profiles: ProfilesService,
     private readonly discover: DiscoverService,
+    // Absent in the worker (no sockets there).
+    @Optional() private readonly realtime?: RealtimeService,
   ) {}
 
   /**
@@ -93,6 +97,15 @@ export class InterestsService {
 
     if (!result) await this.uncountShot(me, day);
     await this.redis.invalidate(...discoverKeys(me), ...discoverKeys(target));
+    // Push after the commit: the bell refreshes now; a match opens its chat room for both.
+    if (result) {
+      this.realtime?.toUser(target, 'notification:new', { type: result.matched ? 'match' : 'interest' });
+      if (result.matched && result.matchId) {
+        this.realtime?.toUser(me, 'notification:new', { type: 'match' });
+        this.realtime?.openMatch(result.matchId, [me, target]);
+        for (const u of [me, target]) this.realtime?.toUser(u, 'chats:changed', { matchId: result.matchId });
+      }
+    }
     const out = result ?? (await this.state(me, target));
     this.logger.log(`shot ${me} → ${target}${out.matched ? ' (match)' : ''}`);
     return { matched: out.matched, matchId: out.matchId, shotsLeft: Math.max(0, SHOTS_PER_DAY - used + (result ? 0 : 1)) };
@@ -162,15 +175,18 @@ export class InterestsService {
     const [exists] = await this.db.select({ id: users.id }).from(users).where(eq(users.id, target));
     if (!exists) throw new NotFoundException('This profile is not available.');
     const [a, b] = pair(me, target);
-    await this.db.transaction(async (tx) => {
+    const closed = await this.db.transaction(async (tx) => {
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${a} || ${b}))`);
       await tx.insert(blocks).values({ blockerId: me, blockedId: target }).onConflictDoNothing();
-      await tx
+      const ended = await tx
         .update(matches)
         .set({ unmatchedAt: new Date() })
-        .where(and(eq(matches.userA, a), eq(matches.userB, b), isNull(matches.unmatchedAt)));
+        .where(and(eq(matches.userA, a), eq(matches.userB, b), isNull(matches.unmatchedAt)))
+        .returning({ id: matches.id });
       await this.dropShots(tx, me, target);
+      return ended;
     });
+    for (const m of closed) this.realtime?.closeMatch(m.id, [me, target]);
     await this.redis.invalidate(...discoverKeys(me), ...discoverKeys(target), bestMatchKey(me), bestMatchKey(target));
     this.logger.log(`block ${me} → ${target}`);
   }
@@ -204,6 +220,7 @@ export class InterestsService {
     });
     if (!ended) throw new NotFoundException('That match was not found.');
     await this.redis.invalidate(...discoverKeys(ended.userA), ...discoverKeys(ended.userB));
+    this.realtime?.closeMatch(ended.id, [ended.userA, ended.userB]);
     this.logger.log(`unmatch ${matchId} by ${me}`);
   }
 

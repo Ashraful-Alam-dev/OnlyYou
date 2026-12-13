@@ -96,7 +96,7 @@ export class BestMatchService {
           hobbies: r.hobbies,
           bio: r.bio,
           lifeThoughts: r.life_thoughts,
-          objective: r.objective as Objective | null,
+          objectives: r.objectives as Objective[],
           partnerPreferences: r.partner_preferences,
         }).self;
         return { r, score, reasons: reasons(mySide, them, { mySeek, theirSelf }) };
@@ -119,13 +119,15 @@ export class BestMatchService {
    * (`iterative_scan`), so strict filters still fill the list instead of leaving it short.
    */
   private async candidates(me: Profile, today: string, mine?: { self: string; seek: string }): Promise<MatchRow[]> {
-    const compatible = me.objective
-      ? sql`(p.objective = ${me.objective}::objective OR p.objective = 'blind_date' OR ${me.objective} = 'blind_date')`
-      : sql`p.objective IS NOT NULL`;
+    // Objective compatible (D-030): a shared choice, or either side open (none picked) or up for a blind date.
+    const wants = sql`${`{${me.objectives.join(',')}}`}::objective[]`;
+    const compatible = sql`(cardinality(p.objectives) = 0 OR cardinality(${wants}) = 0 OR p.objectives && ${wants}
+      OR 'blind_date' = ANY(p.objectives) OR 'blind_date' = ANY(${wants}))`;
     const query = sql`
       SELECT p.user_id, p.name, p.dob, p.gender, uni.short_name AS uni, uni.name AS uni_name, p.university_slug,
-             p.department, p.division, p.district, p.objective, p.hobbies, p.bio, p.profession, p.life_thoughts,
+             p.department, p.division, p.district, p.objectives::text[] AS objectives, p.hobbies, p.bio, p.profession, p.life_thoughts,
              p.partner_preferences, p.age_min, p.age_max, up.public_id, p.created_at::text AS created_at,
+             (SELECT count(*) FROM photos x WHERE x.user_id = p.user_id) AS photo_count,
              EXISTS (SELECT 1 FROM interests i WHERE i.from_id = ${me.userId} AND i.to_id = p.user_id) AS shot,
              EXISTS (SELECT 1 FROM interests i WHERE i.from_id = p.user_id AND i.to_id = ${me.userId}) AS admirer,
              ${mine ? sql`1 - (e.self_vec <=> ${mine.seek}::vector) AS seek_fit, 1 - (e.seek_vec <=> ${mine.self}::vector) AS self_fit` : sql`NULL::float8 AS seek_fit, NULL::float8 AS self_fit`}
@@ -154,7 +156,7 @@ function side(p: Profile, age: number): Side {
     age,
     ageMin: p.ageMin,
     ageMax: p.ageMax,
-    objective: p.objective,
+    objectives: p.objectives,
     hobbies: p.hobbies,
     division: p.division,
     district: p.district,
@@ -168,7 +170,7 @@ function rowSide(r: MatchRow, today: string): Side {
     age: ageOn(r.dob, today),
     ageMin: r.age_min,
     ageMax: r.age_max,
-    objective: r.objective as Objective | null,
+    objectives: r.objectives as Objective[],
     hobbies: r.hobbies,
     division: r.division as Division | null,
     district: r.district,

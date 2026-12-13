@@ -16,10 +16,10 @@ export async function HealthSection() {
       <p className="text-sm">
         {h.status === "ok" ? (
           <span className="font-medium text-emerald-600 dark:text-emerald-400">
-            All systems go. Cupid is armed and ready. 🏹
+            All systems go.
           </span>
         ) : (
-          <span className="font-medium text-destructive">Something is down. Cupid is on a tea break. ☕</span>
+          <span className="font-medium text-destructive">Something is down.</span>
         )}
       </p>
       <StatusTable rows={rows} />

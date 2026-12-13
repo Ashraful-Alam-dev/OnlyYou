@@ -85,7 +85,7 @@ export function UniversityRequestsTable() {
   );
 
   const table = useAdminTable(list, columns, {
-    empty: "No university requests waiting. 🎓",
+    empty: "No university requests.",
     enableRowActions: true,
     renderRowActions: ({ row: { original: r } }) =>
       r.status === "open" ? (
@@ -119,7 +119,7 @@ export function UniversityRequestsTable() {
         open={approving !== null && form !== null}
         onOpenChange={(o) => !o && setApproving(null)}
         title="Add this university"
-        description={approving ? `Requested by ${approving.email}. Students with these domains can sign up right away.` : undefined}
+        description={approving ? `Requested by ${approving.email}. These domains can sign up at once.` : undefined}
         confirmLabel="Approve and add"
         wide
         disabled={!complete}
@@ -137,7 +137,7 @@ export function UniversityRequestsTable() {
             },
           });
           list.replaceItem((r) => r.id === next.id, next);
-          return `${form!.name.trim()} is on OnlyYou now. 🎉`;
+          return `${form!.name.trim()} added.`;
         }}
       >
         {form && (
@@ -189,7 +189,7 @@ export function UniversityRequestsTable() {
         open={rejecting !== null}
         onOpenChange={(o) => !o && setRejecting(null)}
         title={`Reject ${rejecting?.universityName ?? ""}?`}
-        description="The request is closed and the university is not added."
+        description="The request closes without adding it."
         confirmLabel="Reject"
         destructive
         onConfirm={async () => {

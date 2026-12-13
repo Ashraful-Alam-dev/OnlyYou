@@ -31,7 +31,7 @@ const PURL_TTL = 50 * 60;
 export const profileKey = (userId: string) => `profile:${userId}`;
 
 /** The fields profileToText() reads (the university never changes after sign-up). */
-const EMBEDDED_FIELDS = ['department', 'profession', 'hobbies', 'bio', 'lifeThoughts', 'objective', 'partnerPreferences'] as const;
+const EMBEDDED_FIELDS = ['department', 'profession', 'hobbies', 'bio', 'lifeThoughts', 'objectives', 'partnerPreferences'] as const;
 export const purlKeys = (publicId: string) =>
   (['thumb', 'full', 'blurred'] as PhotoVariant[]).map((v) => `purl:${publicId}:${v}`);
 
@@ -123,7 +123,7 @@ export class ProfilesService {
       bio: p.bio,
       hobbies: p.hobbies,
       lifeThoughts: p.lifeThoughts,
-      objective: p.objective,
+      objectives: p.objectives,
       interestedIn: p.interestedIn,
       ageMin: p.ageMin,
       ageMax: p.ageMax,
@@ -220,7 +220,18 @@ export class ProfilesService {
             .select({ x: sql`1` })
             .from(interests)
             .where(and(eq(interests.fromId, viewerId), eq(interests.toId, targetId)));
-    return { relation, shot: Boolean(mine), profile: toPublicProfile(model, relation, urls, dhakaToday()) };
+    // A match gets the chat's id, so the profile can open the conversation.
+    let matchId: string | null = null;
+    if (relation === 'match') {
+      const [a, b] = viewerId < targetId ? [viewerId, targetId] : [targetId, viewerId];
+      const [m] = await this.db
+        .select({ id: matches.id })
+        .from(matches)
+        .where(and(eq(matches.userA, a), eq(matches.userB, b), isNull(matches.unmatchedAt)))
+        .limit(1);
+      matchId = m?.id ?? null;
+    }
+    return { relation, shot: Boolean(mine), matchId, profile: toPublicProfile(model, relation, urls, dhakaToday()) };
   }
 
   /**
@@ -305,7 +316,7 @@ export class ProfilesService {
       bio: p.bio,
       hobbies: p.hobbies,
       lifeThoughts: p.lifeThoughts,
-      objective: p.objective,
+      objectives: p.objectives,
       interestedIn: p.interestedIn,
       ageMin: p.ageMin,
       ageMax: p.ageMax,

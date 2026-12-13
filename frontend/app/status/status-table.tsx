@@ -54,7 +54,7 @@ export function StatusTable({ rows, loading = false }: { rows: StatusRow[]; load
         onClick={() =>
           startTransition(() => {
             router.refresh();
-            toast.success("Checked again", { description: "Fresh from the API, no cache." });
+            toast.success("Status refreshed.");
           })
         }
       >

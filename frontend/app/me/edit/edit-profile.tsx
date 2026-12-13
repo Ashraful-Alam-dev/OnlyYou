@@ -8,6 +8,7 @@ import { ProfileRing } from "@/components/brand/profile-ring";
 import { FadeIn } from "@/components/motion/fade-in";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -60,7 +61,7 @@ function useSave(onSaved: Update) {
     } catch (err) {
       const field = err instanceof ApiError && err.code ? CODE_FIELD[err.code] : undefined;
       setErrors(field ? { [field]: (err as ApiError).message } : fieldErrors(err));
-      toast.error(errorText(err));
+      toast.error(errorText(err, { highlighted: true }));
       return null;
     } finally {
       setPending(false);
@@ -102,7 +103,7 @@ export function EditProfile({ initial, options }: { initial: MyProfile; options:
 
       <CvAutofill profile={profile} onApplied={autofilled} />
 
-      <Section id="photos" title="Photos" description="1 profile photo + up to 4 more. Drag to reorder; the first is your profile photo." score={scoreOf("photos")}>
+      <Section id="photos" title="Photos" description="Up to 5 photos. Drag to reorder; the first is your profile photo." score={scoreOf("photos")}>
         <PhotoGrid photos={profile.photos} onChange={update} />
       </Section>
       <IdentitySection key={`i${round}`} profile={profile} options={options} onSaved={update} score={scoreOf("identity")} />
@@ -223,13 +224,13 @@ function IdentitySection({ profile, options, onSaved, score }: SectionProps & { 
   return (
     <Section
       id="identity"
-      description="Who you are and roughly where you live. Your date of birth is never shown, only your age."
+      description="Who you are and where you live. Only your age is shown."
       score={score}
       pending={pending}
       onSubmit={() =>
         save(
           { ...f, gender: f.gender || null, division: f.division || null, district: f.district || null },
-          "Saved. Nice to meet you properly. 🤝",
+          "Saved.",
         )
       }
     >
@@ -300,9 +301,9 @@ function IdentitySection({ profile, options, onSaved, score }: SectionProps & { 
             error={errors.area}
             maxLength={120}
             placeholder="Mirpur 10"
-            description={`Division and district are public. The area is ${
-              profile.settings.areaVisibility === "only_me" ? "only for you" : profile.settings.areaVisibility === "matches" ? "for your matches" : "public"
-            } (change it in Privacy).`}
+            description={`Visible to ${
+              profile.settings.areaVisibility === "only_me" ? "only you" : profile.settings.areaVisibility === "matches" ? "your matches" : "everyone"
+            }. Change in Privacy.`}
           />
         </div>
       </FieldGroup>
@@ -328,23 +329,23 @@ function AboutSection({ profile, onSaved, score }: SectionProps) {
   return (
     <Section
       id="about"
-      description="The fun part. Be honest, be weird, be you."
+      description="Tell people about yourself."
       score={score}
       pending={pending}
-      onSubmit={() => save({ ...f, hobbies }, "Saved. Your bio has main character energy. ✨")}
+      onSubmit={() => save({ ...f, hobbies }, "Saved.")}
     >
       <FieldGroup>
         <TextField id="profession" label="Profession" value={f.profession} onChange={set("profession")} error={errors.profession} maxLength={80} placeholder="Student and part-time tutor" />
         <HobbyInput value={hobbies} onChange={setHobbies} error={errors.hobbies} />
         <Field data-invalid={!!errors.bio || undefined}>
           <FieldLabel htmlFor="bio">Bio</FieldLabel>
-          <Textarea id="bio" value={f.bio} onChange={(e) => set("bio")(e.target.value)} maxLength={500} rows={3} placeholder="Canteen regular. I will judge you by your cha order." />
-          <FieldDescription>{f.bio.length}/500 · 20+ characters fill the ring.</FieldDescription>
+          <Textarea id="bio" value={f.bio} onChange={(e) => set("bio")(e.target.value)} maxLength={500} rows={3} placeholder="A few lines about you" />
+          <FieldDescription>{f.bio.length}/500 · 20+ characters count.</FieldDescription>
           <FieldError>{errors.bio}</FieldError>
         </Field>
         <Field data-invalid={!!errors.lifeThoughts || undefined}>
           <FieldLabel htmlFor="lifeThoughts">Random thoughts about life</FieldLabel>
-          <Textarea id="lifeThoughts" value={f.lifeThoughts} onChange={(e) => set("lifeThoughts")(e.target.value)} maxLength={500} rows={2} placeholder="Life is a group project where nobody read the brief." />
+          <Textarea id="lifeThoughts" value={f.lifeThoughts} onChange={(e) => set("lifeThoughts")(e.target.value)} maxLength={500} rows={2} placeholder="What matters to you" />
           <FieldError>{errors.lifeThoughts}</FieldError>
         </Field>
       </FieldGroup>
@@ -394,7 +395,7 @@ function HobbyInput({
         id="hobby"
         value={draft}
         disabled={value.length >= 15}
-        placeholder={value.length >= 15 ? "That's 15. Impressive." : "football, tong cha, poetry… (Enter to add)"}
+        placeholder={value.length >= 15 ? "15 is the limit." : "e.g. football, poetry (Enter to add)"}
         onChange={(e) => {
           const parts = e.target.value.split(",");
           setDraft(parts.pop() ?? "");
@@ -409,7 +410,7 @@ function HobbyInput({
         onBlur={flush}
         maxLength={31}
       />
-      <FieldDescription>{value.length}/15 · 3 or more fill the ring.</FieldDescription>
+      <FieldDescription>{value.length}/15 · 3 or more count.</FieldDescription>
       <FieldError>{error}</FieldError>
     </Field>
   );
@@ -419,7 +420,8 @@ function HobbyInput({
 
 function WantsSection({ profile, onSaved, score }: SectionProps) {
   const { pending, errors, save, clear } = useSave(onSaved);
-  const [objective, setObjective] = useState<Objective | "">(profile.objective ?? "");
+  const [objectives, setObjectives] = useState<Objective[]>(profile.objectives);
+  const toggleObjective = (o: Objective) => setObjectives((s) => (s.includes(o) ? s.filter((x) => x !== o) : [...s, o]));
   const [interestedIn, setInterestedIn] = useState<Gender[]>(profile.interestedIn);
   const [ages, setAges] = useState({ ageMin: String(profile.ageMin), ageMax: String(profile.ageMax) });
   const [partnerPreferences, setPrefs] = useState(str(profile.partnerPreferences));
@@ -430,13 +432,13 @@ function WantsSection({ profile, onSaved, score }: SectionProps) {
   return (
     <Section
       id="wants"
-      description="Cupid needs a brief. Where you live counts first: people near you come up first."
+      description="Who you want to meet. People near you come first."
       score={score}
       pending={pending}
       onSubmit={() =>
         save(
           {
-            objective: objective || null,
+            objectives,
             interestedIn,
             ageMin: Number(ages.ageMin),
             ageMax: Number(ages.ageMax),
@@ -444,23 +446,25 @@ function WantsSection({ profile, onSaved, score }: SectionProps) {
             locationScope,
             locationPriority,
           },
-          "Saved. Cupid has updated his notes. 🏹",
+          "Saved.",
         )
       }
     >
       <FieldGroup>
         <Field>
-          <FieldLabel>Looking for</FieldLabel>
-          <RadioGroup value={objective} onValueChange={(v) => setObjective(v as Objective)} className="grid gap-2 sm:grid-cols-3">
+          <FieldLabel>
+            Looking for <span className="font-normal text-muted-foreground">(optional, pick any)</span>
+          </FieldLabel>
+          <div className="grid gap-2 sm:grid-cols-3">
             {OBJECTIVES.map((o) => (
               <label
                 key={o.key}
                 className={cn(
                   "flex cursor-pointer items-start gap-3 rounded-lg border p-3 transition-colors hover:bg-muted/50",
-                  objective === o.key && "border-primary bg-primary/5",
+                  objectives.includes(o.key) && "border-primary bg-primary/5",
                 )}
               >
-                <RadioGroupItem value={o.key} className="mt-0.5" />
+                <Checkbox checked={objectives.includes(o.key)} onCheckedChange={() => toggleObjective(o.key)} className="mt-0.5" />
                 <span>
                   <span className="block text-sm font-medium">
                     {o.emoji} {o.label}
@@ -469,11 +473,13 @@ function WantsSection({ profile, onSaved, score }: SectionProps) {
                 </span>
               </label>
             ))}
-          </RadioGroup>
+          </div>
         </Field>
 
         <Field data-invalid={!!errors.interestedIn || undefined}>
-          <FieldLabel>Interested in</FieldLabel>
+          <FieldLabel>
+            Interested in <span className="font-normal text-muted-foreground">(pick at least one)</span>
+          </FieldLabel>
           <div className="flex flex-wrap gap-2">
             {(Object.keys(GENDER_LABELS) as Gender[]).map((g) => (
               <Button key={g} type="button" size="sm" variant={interestedIn.includes(g) ? "default" : "outline"} aria-pressed={interestedIn.includes(g)} onClick={() => toggle(g)}>
@@ -505,7 +511,7 @@ function WantsSection({ profile, onSaved, score }: SectionProps) {
 
         <Field data-invalid={!!errors.partnerPreferences || undefined}>
           <FieldLabel htmlFor="prefs">Anything else about your partner</FieldLabel>
-          <Textarea id="prefs" rows={2} maxLength={500} value={partnerPreferences} onChange={(e) => setPrefs(e.target.value)} placeholder="Calm, honest and loves tea as much as I do." />
+          <Textarea id="prefs" rows={2} maxLength={500} value={partnerPreferences} onChange={(e) => setPrefs(e.target.value)} placeholder="e.g. Calm and honest" />
           <FieldError>{errors.partnerPreferences}</FieldError>
         </Field>
 
@@ -524,10 +530,10 @@ function WantsSection({ profile, onSaved, score }: SectionProps) {
             <FieldLabel>How strict?</FieldLabel>
             <RadioGroup value={locationPriority} onValueChange={(v) => setPriority(v as LocationPriority)} className="gap-1.5">
               <label className="flex cursor-pointer items-center gap-2 text-sm">
-                <RadioGroupItem value="high" /> Near first, but show me everyone
+                <RadioGroupItem value="high" /> Near first, then everyone
               </label>
               <label className="flex cursor-pointer items-center gap-2 text-sm">
-                <RadioGroupItem value="must" /> Only show me people there
+                <RadioGroupItem value="must" /> Only people there
               </label>
             </RadioGroup>
           </Field>
@@ -561,11 +567,11 @@ function ContactSection({ profile, onSaved, score }: SectionProps) {
   return (
     <Section
       id="contact"
-      description="When you match, you both see each other's contact details. That's how you get in touch for now (chat is coming soon)."
+      description="Matches see these details. Chat is coming soon."
       score={score}
       pending={pending}
       onSubmit={async () => {
-        const next = await save({ phone, ...social }, "Saved. Your details are safe with us. 🔒");
+        const next = await save({ phone, ...social }, "Saved.");
         // The api tidies what was typed (+880…, no @, links → usernames): show its version.
         if (next) {
           setPhone(str(next.phone));

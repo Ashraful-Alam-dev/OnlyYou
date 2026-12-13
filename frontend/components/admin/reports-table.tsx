@@ -109,7 +109,7 @@ export function ReportsTable() {
   );
 
   const table = useAdminTable(list, columns, {
-    empty: "No reports here. Everyone is behaving. 😇",
+    empty: "No reports here.",
     enableRowActions: true,
     renderRowActions: ({ row: { original: r } }) =>
       r.status === "open" ? (

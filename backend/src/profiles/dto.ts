@@ -1,6 +1,7 @@
 import { Transform } from 'class-transformer';
 import {
   ArrayMaxSize,
+  ArrayMinSize,
   ArrayUnique,
   IsArray,
   IsBoolean,
@@ -161,12 +162,17 @@ export class UpdateProfileDto {
   @MaxLength(500, { message: 'lifeThoughts must be at most 500 characters' })
   lifeThoughts?: string | null;
 
-  @IsOptional()
-  @IsIn(objective.enumValues, { message: 'objective must be one of long_term, casual, blind_date' })
-  objective?: (typeof objective.enumValues)[number] | null;
+  /** Optional, zero to three (D-030). */
+  @Given()
+  @IsArray({ message: 'objectives must be a list' })
+  @ArrayUnique()
+  @ArrayMaxSize(3)
+  @IsIn(objective.enumValues, { each: true, message: 'objectives must only contain long_term, casual, blind_date' })
+  objectives?: (typeof objective.enumValues)[number][];
 
   @Given()
   @IsArray({ message: 'interestedIn must be a list' })
+  @ArrayMinSize(1, { message: "interestedIn needs at least one choice: pick who you're interested in" })
   @ArrayUnique()
   @ArrayMaxSize(4)
   @IsIn(gender.enumValues, { each: true, message: 'interestedIn must only contain man, woman, nonbinary, prefer_not' })

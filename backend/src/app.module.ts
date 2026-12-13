@@ -14,11 +14,14 @@ import { DiscoverModule } from './discover/discover.module';
 import { MatchingModule } from './matching/best-match';
 import { AdminModule } from './admin/admin.module';
 import { ReportsModule } from './reports/reports.module';
+import { ChatModule } from './chat/chat.module';
+import { RealtimeModule } from './realtime/realtime.service';
 
-/** The api process: HTTP (and WebSocket from C4). It adds jobs but never runs them. */
+/** The api process: HTTP and WebSocket (chat). It adds jobs but never runs them. */
 @Module({
   imports: [
     CoreModule,
+    RealtimeModule,
     queueRoot,
     AuditModule,
     MailModule,
@@ -33,6 +36,7 @@ import { ReportsModule } from './reports/reports.module';
     MatchingModule,
     ReportsModule,
     AdminModule,
+    ChatModule,
   ],
 })
 export class AppModule {}

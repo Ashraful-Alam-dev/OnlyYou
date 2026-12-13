@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { CardGridSkeleton } from "@/components/discover/discover-card";
 import type { MyProfile } from "@/lib/profile";
-import { serverApi } from "@/lib/session";
+import { redirectAdmins, serverApi } from "@/lib/session";
 import { DiscoverFeed } from "./discover-feed";
 
 export const metadata: Metadata = { title: "Discover" };
@@ -19,6 +19,7 @@ export default function DiscoverPage() {
 }
 
 async function Loader() {
+  await redirectAdmins();
   const me = await serverApi<MyProfile>("/me/profile", "/discover");
-  return <DiscoverFeed initialObjective={me.objective ?? "long_term"} />;
+  return <DiscoverFeed initialObjective={me.objectives[0] ?? "long_term"} />;
 }

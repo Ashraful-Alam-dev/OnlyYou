@@ -56,7 +56,7 @@ export const skeletonRows = <T,>(n: number) => Array.from({ length: n }, (_, i) 
 export function useAdminTable<T extends ST_RowData & { id: string | number }>(
   list: AdminList<T>,
   columns: ST_ColumnDef<T>[],
-  { empty = "Nothing here. All quiet on the love front. 🌸", ...options }: Partial<ST_TableOptions<T>> & { empty?: string } = {},
+  { empty = "Nothing here.", ...options }: Partial<ST_TableOptions<T>> & { empty?: string } = {},
 ) {
   const placeholders = useMemo(() => skeletonRows<T>(Math.min(list.pageSize, 10)), [list.pageSize]);
   const firstLoad = list.loading && list.items.length === 0;

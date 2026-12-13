@@ -40,11 +40,11 @@ export class AdminService {
       const one = async <T>(q: SQL) => (await this.db.execute<T & Record<string, unknown>>(q)).rows;
       const [totals] = await one<Record<string, string>>(sql`
         SELECT
-          (SELECT count(*) FROM users WHERE role = 'user') AS users,
+          (SELECT count(*) FROM users WHERE role = 'user' AND deleted_at IS NULL) AS users,
           (SELECT count(*) FROM users WHERE role = 'user' AND email_verified_at IS NOT NULL) AS verified,
           (SELECT count(*) FROM users WHERE role = 'user' AND last_seen_at > now() - interval '7 days' AND deleted_at IS NULL) AS active7d,
           (SELECT count(*) FROM users WHERE status = 'suspended' AND deleted_at IS NULL) AS suspended,
-          (SELECT count(*) FROM users WHERE deleted_at IS NOT NULL) AS deleted,
+          (SELECT count(*) FROM users WHERE role = 'user' AND deleted_at IS NOT NULL) AS deleted,
           (SELECT count(*) FROM matches WHERE unmatched_at IS NULL) AS matches,
           (SELECT count(*) FROM reports WHERE status = 'open') AS open_reports,
           (SELECT count(*) FROM university_requests WHERE status = 'open') AS open_requests
@@ -83,7 +83,14 @@ export class AdminService {
         byDivision: counts(await group(sql`p.division::text`, sql`initcap(p.division::text)`)),
         byDistrict: counts(await group(sql`p.district`, sql`p.district`, 15)),
         byGender: counts(await group(sql`p.gender::text`, sql`replace(initcap(p.gender::text), '_', ' ')`)),
-        byObjective: counts(await group(sql`p.objective::text`, sql`replace(initcap(p.objective::text), '_', ' ')`)),
+        // Objectives are a list (D-030): one count per choice; people who picked none count as "Not set".
+        byObjective: counts(
+          await one<{ key: string | null; label: string | null; count: string }>(sql`
+            SELECT o::text AS key, replace(initcap(o::text), '_', ' ') AS label, count(*) AS count
+            FROM users u JOIN profiles p ON p.user_id = u.id
+            CROSS JOIN LATERAL unnest(CASE WHEN cardinality(p.objectives) = 0 THEN ARRAY[NULL]::objective[] ELSE p.objectives END) o
+            WHERE ${live} GROUP BY 1, 2 ORDER BY 3 DESC, 1`),
+        ),
         perDay: perDay.map((d) => ({ day: d.day, matches: Number(d.matches), signups: Number(d.signups) })),
         computedAt: new Date().toISOString(),
       };
@@ -297,17 +304,21 @@ export class AdminService {
     const order = sql.raw(`a.id ${q.order === 'asc' ? 'ASC' : 'DESC'}`);
     const rows = await this.db.execute<{
       id: string; actor_id: string | null; actor_name: string | null; actor_role: string | null; action: string;
-      target_type: string | null; target_id: string | null; data: Record<string, unknown>; ip: string | null; created_at: string;
+      target_type: string | null; target_id: string | null; target_name: string | null; data: Record<string, unknown>; ip: string | null; created_at: string;
     }>(sql`
-      SELECT a.id, a.actor_id, p.name AS actor_name, a.actor_role, a.action, a.target_type, a.target_id, a.data, a.ip, a.created_at
+      SELECT a.id, a.actor_id, p.name AS actor_name, a.actor_role, a.action, a.target_type, a.target_id,
+        coalesce(tp.name, tu.name) AS target_name, a.data, a.ip, a.created_at
       FROM audit_logs a LEFT JOIN profiles p ON p.user_id = a.actor_id
+      -- Names for the plain-words log: the person or university the action was about.
+      LEFT JOIN profiles tp ON a.target_type = 'user' AND tp.user_id::text = a.target_id
+      LEFT JOIN universities tu ON a.target_type = 'university' AND tu.slug = a.target_id
       WHERE ${filter} ORDER BY ${order} LIMIT ${pageSize} OFFSET ${offset}
     `);
     const [{ n }] = (await this.db.execute<{ n: string }>(sql`SELECT count(*) AS n FROM audit_logs a WHERE ${filter}`)).rows;
     return {
       items: rows.rows.map((r) => ({
         id: Number(r.id), actorId: r.actor_id, actorName: r.actor_name, actorRole: r.actor_role, action: r.action,
-        targetType: r.target_type, targetId: r.target_id, data: r.data, ip: r.ip, createdAt: new Date(r.created_at).toISOString(),
+        targetType: r.target_type, targetId: r.target_id, targetName: r.target_name, data: r.data, ip: r.ip, createdAt: new Date(r.created_at).toISOString(),
       })),
       total: Number(n),
       page,

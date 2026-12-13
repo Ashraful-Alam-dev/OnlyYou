@@ -43,7 +43,7 @@ export function VerifyForm() {
     setError("");
     try {
       const me = await api<Me>("/auth/verify-email", { method: "POST", body: { email, code: value } });
-      toast.success(`You're in, ${me.name.split(" ")[0]}! Let's fill your rizz ring. 💘`);
+      toast.success(`You're in, ${me.name.split(" ")[0]}.`);
       router.replace("/onboarding");
     } catch (err) {
       setError(errorText(err));
@@ -59,7 +59,7 @@ export function VerifyForm() {
     setResending(true);
     try {
       await api("/auth/resend-otp", { method: "POST", body: { email } });
-      toast.success("New code on its way. The old one no longer works.");
+      toast.success("New code sent.");
       setWait(RESEND_SECONDS);
       setError("");
       setCode("");

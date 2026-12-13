@@ -164,7 +164,8 @@ export const profiles = pgTable(
     bio: text(),
     hobbies: text().array().notNull().default(sql`'{}'::text[]`),
     lifeThoughts: text(),
-    objective: objective(),
+    /** Zero to three of long_term, casual, blind_date: optional (D-030). */
+    objectives: objective().array().notNull().default(sql`'{}'::objective[]`),
     interestedIn: gender().array().notNull().default(sql`'{}'::gender[]`),
     ageMin: smallint().notNull().default(18),
     ageMax: smallint().notNull().default(30),
@@ -191,15 +192,17 @@ export const profiles = pgTable(
     check('profiles_telegram', sql`${t.telegram} IS NULL OR ${t.telegram} ~ '^[A-Za-z][A-Za-z0-9_]{4,31}$'`),
     check('profiles_snapchat', sql`${t.snapchat} IS NULL OR ${t.snapchat} ~ '^[A-Za-z][A-Za-z0-9._-]{2,14}$'`),
     check('profiles_hobbies', sql`cardinality(${t.hobbies}) <= 15`),
+    check('profiles_objectives', sql`cardinality(${t.objectives}) <= 3`),
     // A district needs its division; the district spelling is checked in code (bangladesh.ts).
     check('profiles_district_needs_division', sql`${t.district} IS NULL OR ${t.division} IS NOT NULL`),
     check('profiles_area_len', sql`${t.area} IS NULL OR char_length(${t.area}) <= 120`),
     // "Near me" filter and location scoring.
     index('profiles_location_idx').on(t.division, t.district),
     index('profiles_university_idx').on(t.universitySlug),
+    index('profiles_objectives_idx').using('gin', t.objectives),
     // Discover list (system_design.md §4.4): equality columns first, then the keyset order.
     index('profiles_discover_idx')
-      .on(t.objective, t.gender, t.createdAt.desc(), t.userId.desc())
+      .on(t.gender, t.createdAt.desc(), t.userId.desc())
       .where(sql`${t.completion} >= 60 AND ${t.hiddenAt} IS NULL AND ${t.pausedAt} IS NULL`),
   ],
 );

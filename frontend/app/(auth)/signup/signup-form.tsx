@@ -38,7 +38,7 @@ export function SignupForm() {
     e.preventDefault();
     const local: Record<string, string> = {};
     if (!form.dob) local.dob = "Pick your date of birth.";
-    if (form.password.length < 8) local.password = "At least 8 characters, please.";
+    if (form.password.length < 8) local.password = "Use at least 8 characters.";
     if (Object.keys(local).length) return setErrors(local);
 
     setPending(true);
@@ -47,8 +47,8 @@ export function SignupForm() {
         method: "POST",
         body: form,
       });
-      if (res.emailSent) toast.success(`Welcome, ${res.university} student! Check your inbox for the code. 📬`);
-      else toast.warning("Account made, but the email is slow. Press Resend on the next screen.");
+      if (res.emailSent) toast.success("Account created. Check your inbox.");
+      else toast.warning("Account created. Code may be late.");
       router.push(`/verify?email=${encodeURIComponent(res.email)}`);
     } catch (err) {
       if (err instanceof ApiError && err.code === "university_unknown") {
@@ -62,7 +62,7 @@ export function SignupForm() {
         toast.info(err.message, { action: { label: "Log in", onClick: () => router.push("/login") } });
       } else {
         setErrors(fieldErrors(err));
-        toast.error(errorText(err));
+        toast.error(errorText(err, { highlighted: true }));
       }
     } finally {
       setPending(false);
@@ -99,7 +99,7 @@ export function SignupForm() {
             onChange={(e) => set("email")(e.target.value)}
             aria-invalid={!!errors.email || undefined}
           />
-          <FieldDescription>Your university decides who you meet first. Gmail won&apos;t work here.</FieldDescription>
+          <FieldDescription>Your university email, not Gmail.</FieldDescription>
           <FieldError>{errors.email}</FieldError>
           <AnimatePresence>
             {unknownDomain !== null && (
@@ -113,7 +113,7 @@ export function SignupForm() {
         <Field data-invalid={!!errors.dob || undefined}>
           <FieldLabel>Date of birth</FieldLabel>
           <DatePicker type="date" value={form.dob} onChange={set("dob")} max={maxDob()} min="1960-01-01" />
-          <FieldDescription>Only your age is ever shown, never the date. 18+ only.</FieldDescription>
+          <FieldDescription>Only your age is shown. 18+ only.</FieldDescription>
           <FieldError>{errors.dob}</FieldError>
         </Field>
 
@@ -131,7 +131,7 @@ export function SignupForm() {
             onChange={(e) => set("phone")(e.target.value)}
             aria-invalid={!!errors.phone || undefined}
           />
-          <FieldDescription>Hidden from everyone by default. You choose who sees it later.</FieldDescription>
+          <FieldDescription>Hidden unless you share it.</FieldDescription>
           <FieldError>{errors.phone}</FieldError>
         </Field>
 
@@ -146,11 +146,11 @@ export function SignupForm() {
             onChange={(e) => set("password")(e.target.value)}
             aria-invalid={!!errors.password || undefined}
           />
-          <FieldDescription>At least 8 characters. Your ex&apos;s name is not a strong password.</FieldDescription>
+          <FieldDescription>At least 8 characters.</FieldDescription>
           <FieldError>{errors.password}</FieldError>
         </Field>
 
-        <SubmitButton pending={pending} pendingText="Summoning Cupid…">
+        <SubmitButton pending={pending} pendingText="Creating account…">
           Create my account
         </SubmitButton>
       </FieldGroup>

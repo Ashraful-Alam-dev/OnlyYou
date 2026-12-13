@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import type { MyProfile } from "@/lib/profile";
-import { serverApi } from "@/lib/session";
+import { redirectAdmins, serverApi } from "@/lib/session";
 import { SettingsForm } from "./settings-form";
 import { SettingsSkeleton } from "./settings-skeleton";
 
@@ -18,6 +18,7 @@ export default function SettingsPage() {
 }
 
 async function Loader() {
+  await redirectAdmins();
   const me = await serverApi<MyProfile>("/me/profile", "/me/settings");
   return (
     <SettingsForm

@@ -1,4 +1,4 @@
-// Seed: 1 admin + 42 verified students (incl. a football pair for best match) from 12 universities across Bangladesh, with varied
+// Seed: 1 admin + 101 verified students (incl. a football pair for best match) from 12 universities across Bangladesh, with varied
 // genders, objectives, departments, hobbies, addresses and location preferences, so discover,
 // best match and the admin demography have something to show.
 // Safe to run twice: existing emails are skipped (ON CONFLICT DO NOTHING).
@@ -53,17 +53,32 @@ const PREFERENCES = [
 ];
 
 // [name, gender]
+// 15 hand-picked students first (their emails stay stable), then enough more that every discover
+// tab has more than one page (20 cards) for each gender.
+const MEN = [
+  'Nafis Ahmed', 'Sabbir Alam', 'Mahmudul Karim', 'Jubayer Siddique', 'Nayeem Islam', 'Fahim Shahriar',
+  'Rakib Hasan', 'Sajid Mahmud', 'Ornob Dey', 'Zarif Hossain', 'Rifat Kabir', 'Nirjhor Paul',
+  'Shihab Uddin', 'Rasel Mia', 'Ahnaf Tahmid', 'Sakib Al Hasan', 'Fardin Khan', 'Rizwan Haque',
+  'Tahmid Chowdhury', 'Abrar Faiyaz', 'Mushfiq Rahim', 'Tawsif Ahmed', 'Ashik Mahmud', 'Ridwan Kabir',
+  'Saif Hossain', 'Emon Saha', 'Hasib Rahman', 'Junaid Ahsan', 'Labib Hasan', 'Mahir Faisal',
+  'Nahid Islam', 'Omar Faruk', 'Pritom Das', 'Rudro Sen', 'Siam Ahmed', 'Turjo Roy',
+  'Wasif Karim', 'Yasir Arafat', 'Zubair Hossain', 'Anik Barua', 'Badhon Sarkar', 'Dipto Ghosh',
+];
+const WOMEN = [
+  'Riya Das', 'Lamia Sultana', 'Sumaiya Rahman', 'Raisa Chowdhury', 'Maliha Hossain', 'Jannatul Ferdous',
+  'Prova Saha', 'Tahmina Akter', 'Nabila Karim', 'Shuvra Das', 'Nusaiba Islam', 'Fariha Tasnim',
+  'Mehjabin Haque', 'Samiha Rahman', 'Tasfia Ahmed', 'Anushka Roy', 'Bushra Khan', 'Disha Paul',
+  'Elma Chowdhury', 'Fabiha Noor', 'Ghazal Hossain', 'Habiba Sultana', 'Ifra Karim', 'Jarin Tasnim',
+  'Kashfia Alam', 'Lubaba Haque', 'Mahira Islam', 'Nazia Ferdous', 'Orpa Dey', 'Purba Saha',
+  'Rumana Akter', 'Sanjida Mim', 'Tanjila Rahman', 'Umme Habiba', 'Warisha Khan', 'Zerin Sultana',
+  'Adrita Sen', 'Barsha Ghosh', 'Chandrima Barua', 'Debolina Sarkar', 'Ishita Roy', 'Jui Akter',
+];
 const PEOPLE: [string, Gender][] = [
-  ['Rafi Ahmed', 'man'], ['Nusrat Jahan', 'woman'], ['Tanvir Hasan', 'man'], ['Sadia Islam', 'woman'],
-  ['Arif Chowdhury', 'man'], ['Mim Akter', 'woman'], ['Shakib Rahman', 'man'], ['Farhana Yasmin', 'woman'],
-  ['Imran Hossain', 'man'], ['Tasnim Ferdous', 'woman'], ['Mahmudul Karim', 'man'], ['Riya Das', 'woman'],
-  ['Sabbir Alam', 'man'], ['Lamia Sultana', 'woman'], ['Jubayer Siddique', 'man'], ['Anika Tabassum', 'woman'],
-  ['Nayeem Islam', 'man'], ['Sumaiya Rahman', 'woman'], ['Fahim Shahriar', 'man'], ['Raisa Chowdhury', 'woman'],
-  ['Asif Iqbal', 'man'], ['Maliha Hossain', 'woman'], ['Rakib Hasan', 'man'], ['Jannatul Ferdous', 'woman'],
-  ['Sajid Mahmud', 'man'], ['Prova Saha', 'woman'], ['Mehedi Hasan', 'man'], ['Tahmina Akter', 'woman'],
-  ['Ornob Dey', 'man'], ['Nabila Karim', 'woman'], ['Zarif Hossain', 'man'], ['Afsana Mimi', 'woman'],
-  ['Rifat Kabir', 'man'], ['Sharmin Sultana', 'woman'], ['Tamim Iqbal', 'man'], ['Ishrat Jahan', 'woman'],
-  ['Arka Roy', 'nonbinary'], ['Nirjhor Paul', 'man'], ['Shuvra Das', 'woman'], ['Sami Rahman', 'prefer_not'],
+  ['Tanvir Hasan', 'man'], ['Sadia Islam', 'woman'], ['Arif Chowdhury', 'man'], ['Mim Akter', 'woman'],
+  ['Shakib Rahman', 'man'], ['Farhana Yasmin', 'woman'], ['Imran Hossain', 'man'], ['Tasnim Ferdous', 'woman'],
+  ['Asif Iqbal', 'man'], ['Anika Tabassum', 'woman'], ['Mehedi Hasan', 'man'], ['Ishrat Jahan', 'woman'],
+  ['Tamim Iqbal', 'man'], ['Afsana Mimi', 'woman'], ['Sharmin Sultana', 'woman'],
+  ...MEN.flatMap((m, k): [string, Gender][] => [[m, 'man'], [WOMEN[k], 'woman']]),
 ];
 const OBJECTIVES: Objective[] = ['long_term', 'casual', 'blind_date'];
 
@@ -109,7 +124,6 @@ const CAMPUSES: [string, string, Division, string, string[]][] = [
   ['bau', 'bau.edu.bd', 'mymensingh', 'Mymensingh', ['Shesh More']],
   ['brur', 'brur.ac.bd', 'rangpur', 'Rangpur', ['Park More']],
 ];
-const SCOPES = ['same_division', 'same_division', 'anywhere', 'same_district', 'same_university'] as const;
 
 const pick = <T>(list: T[], i: number, step = 1): T => list[(i * step) % list.length];
 
@@ -137,7 +151,7 @@ async function main() {
     await db.execute(sql`TRUNCATE users, audit_logs, email_otps, job_runs, daily_stats RESTART IDENTITY CASCADE`);
   }
 
-  const adminEmail = process.env.SEED_ADMIN_EMAIL ?? 'admin@onlyyou.app';
+  const adminEmail = process.env.SEED_ADMIN_EMAIL ?? 'admin@onlyyou.com';
   const [admin] = await db
     .insert(users)
     .values({
@@ -189,13 +203,13 @@ async function main() {
       hobbies: [...new Set(hobbies)],
       bio: pick(BIOS, i),
       lifeThoughts: pick(THOUGHTS, i),
-      objective: pick(OBJECTIVES, i),
+      objectives: i % 3 === 0 ? [pick(OBJECTIVES, i), pick(OBJECTIVES, i + 1)] : [pick(OBJECTIVES, i)],
       interestedIn: interestedIn(g, i),
-      ageMin: 18 + (i % 3),
-      ageMax: 26 + (i % 5),
+      ageMin: 18,
+      ageMax: 30,
       partnerPreferences: pick(PREFERENCES, i),
-      locationScope: pick([...SCOPES], i),
-      locationPriority: i % 6 === 0 ? ('must' as const) : ('high' as const),
+      locationScope: 'anywhere' as const,
+      locationPriority: 'high' as const,
       hideCampus: i % 10 === 0 ? ('my_department' as const) : ('off' as const),
     };
     const completion = profileCompletion({
@@ -224,7 +238,7 @@ async function main() {
       profession: 'Student',
       hobbies: ['football', 'tong cha', 'gym'],
       lifeThoughts: 'Every match ends; the next one is always the important one.',
-      objective: 'long_term' as const,
+      objectives: ['long_term' as const],
       ageMin: 19,
       ageMax: 26,
       locationScope: 'same_division' as const,

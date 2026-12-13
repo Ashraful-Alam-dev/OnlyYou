@@ -4,13 +4,11 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useEffect, useState } from "react";
 
 const LINES = [
-  "Asking the canteen mama who orders cha like you…",
-  "Checking who else skips 8 AM classes…",
-  "Scanning the library for shy hearts…",
-  "Comparing playlists, judging silently…",
-  "Consulting Cupid's attendance sheet…",
-  "Counting shared hobbies on our fingers…",
-  "Measuring the distance in rickshaw fares…",
+  "Reading profiles…",
+  "Comparing what you want…",
+  "Checking shared hobbies…",
+  "Checking distance…",
+  "Ranking matches…",
 ];
 
 /** Where the blips light up: [x%, y%, delay s]. Fixed, so the page renders the same every time. */

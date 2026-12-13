@@ -7,7 +7,7 @@ const full: TextSource = {
   hobbies: ['football', 'coding'],
   bio: 'I play every Friday',
   lifeThoughts: 'Be kind',
-  objective: 'long_term',
+  objectives: ['long_term'],
   partnerPreferences: 'Loves football and long walks',
 };
 
@@ -32,7 +32,7 @@ describe('profileToText', () => {
       hobbies: [' ', ''],
       bio: '   ',
       lifeThoughts: null,
-      objective: null,
+      objectives: [],
       partnerPreferences: null,
     });
     expect(t.self).toBe('I study at BUET.');

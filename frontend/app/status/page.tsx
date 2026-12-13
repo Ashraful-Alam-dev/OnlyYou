@@ -10,7 +10,7 @@ export default function StatusPage() {
     <div className="mx-auto w-full max-w-4xl space-y-6 px-4 py-10">
       <div>
         <h1 className="text-2xl font-bold tracking-tight">System status</h1>
-        <p className="text-muted-foreground">Live check of everything OnlyYou depends on.</p>
+        <p className="text-muted-foreground">Live check of OnlyYou&apos;s services.</p>
       </div>
       {/* The heading is the static shell; the live check streams in (cacheComponents). */}
       <Suspense fallback={<StatusSkeleton />}>

@@ -39,7 +39,8 @@ export type MyProfile = {
   bio: string | null;
   hobbies: string[];
   lifeThoughts: string | null;
-  objective: Objective | null;
+  /** Zero to three; optional (D-030). */
+  objectives: Objective[];
   interestedIn: Gender[];
   ageMin: number;
   ageMax: number;
@@ -81,7 +82,7 @@ export const GENDER_LABELS: Record<Gender, string> = {
 
 export const OBJECTIVES: { key: Objective; label: string; hint: string; emoji: string }[] = [
   { key: "long_term", label: "Long term", hint: "Someone to graduate with", emoji: "💍" },
-  { key: "casual", label: "Casual", hint: "Tong cha and see", emoji: "☕" },
+  { key: "casual", label: "Casual", hint: "See where it goes", emoji: "☕" },
   { key: "blind_date", label: "Blind date", hint: "Photos stay blurred at first", emoji: "🙈" },
 ];
 
@@ -100,8 +101,8 @@ export const VISIBILITY_LABELS: Record<Visibility, { label: string; hint: string
 
 export const HIDE_CAMPUS_LABELS: Record<HideCampus, { label: string; hint: string }> = {
   off: { label: "Off", hint: "Everyone can find me" },
-  my_department: { label: "My department", hint: "Classmates won't see me, and I won't see them" },
-  my_university: { label: "My whole university", hint: "Only people from other universities" },
+  my_department: { label: "My department", hint: "Hide from my department" },
+  my_university: { label: "My whole university", hint: "Only other universities" },
 };
 
 /** The ring wants labels; the api sends keys. */

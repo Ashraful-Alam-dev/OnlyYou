@@ -22,7 +22,7 @@ const base: ProfileReadModel = {
   bio: 'Canteen regular.',
   hobbies: ['chess'],
   lifeThoughts: null,
-  objective: 'long_term',
+  objectives: ['long_term'],
   interestedIn: ['man'],
   ageMin: 20,
   ageMax: 28,
@@ -100,9 +100,9 @@ describe('toPublicProfile', () => {
   });
 
   it('blind-date photos are blurred for everyone but the owner', () => {
-    expect(photoMode({ objective: 'blind_date' }, 'stranger')).toBe('blurred');
-    expect(photoMode({ objective: 'blind_date' }, 'match')).toBe('blurred');
-    expect(photoMode({ objective: 'blind_date' }, 'self')).toBe('clear');
-    expect(photoMode({ objective: 'casual' }, 'stranger')).toBe('clear');
+    expect(photoMode({ objectives: ['blind_date'] }, 'stranger')).toBe('blurred');
+    expect(photoMode({ objectives: ['blind_date'] }, 'match')).toBe('blurred');
+    expect(photoMode({ objectives: ['blind_date'] }, 'self')).toBe('clear');
+    expect(photoMode({ objectives: ['casual'] }, 'stranger')).toBe('clear');
   });
 });

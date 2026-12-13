@@ -9,8 +9,8 @@ export const metadata: Metadata = { title: "Log in" };
 export default function LoginPage() {
   return (
     <AuthCard
-      title="Welcome back 👋"
-      description="Your crush might have shot their shot while you were away."
+      title="Welcome back"
+      description="Log in with your university email."
       footer={
         <>
           New here?{" "}

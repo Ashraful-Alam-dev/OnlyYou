@@ -21,7 +21,7 @@ export function ResetForm() {
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (password.length < 8) return setErrors({ password: "At least 8 characters, please." });
+    if (password.length < 8) return setErrors({ password: "Use at least 8 characters." });
     setPending(true);
     setErrors({});
     try {
@@ -34,7 +34,7 @@ export function ResetForm() {
         setShake((s) => s + 1);
       } else {
         setErrors(fieldErrors(err));
-        toast.error(errorText(err));
+        toast.error(errorText(err, { highlighted: true }));
       }
     } finally {
       setPending(false);

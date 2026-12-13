@@ -218,3 +218,4 @@ Old C7 + C8. Live chat moved to "coming soon" (D-029); matched people connect th
 | 2026-12-11 | C3 part C built: embeddings + pgvector best match, `/match`; details in D-028 (proposed) | — |
 | 2026-12-11 | C4 scope: live chat moved to "coming soon" (kept on `feature/chat-later`); matches share phone, email and social handles instead; blind date stays blind; reports for profiles only; Cupid drop, birthday ping and weekly nudge left for later (D-029) | User |
 | 2026-12-11 | C4 built: contacts on a match, reports + auto-hide, admin API and `/admin`, scheduler with `job_runs`; details in D-029 (proposed) | — |
+| 2026-12-11 | "Looking for" optional, 0–3 choices; "Interested in" needs one; login lands on Discover; System status only under admin; dev admin is admin@onlyyou.com (D-030) | User |

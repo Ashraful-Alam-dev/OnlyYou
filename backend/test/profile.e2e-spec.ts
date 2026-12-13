@@ -114,7 +114,7 @@ describe('my profile', () => {
       area: '  Zindabazar ',
       bio: 'Canteen regular. I will judge you by your cha order.',
       hobbies: ['Football', 'football ', 'chess', 'tong cha'],
-      objective: 'long_term',
+      objectives: ['long_term'],
       interestedIn: ['man'],
       ageMin: 20,
       ageMax: 27,
@@ -345,7 +345,7 @@ describe('photos: signed private uploads', () => {
     const owner = await verifiedUser();
     const viewer = await verifiedUser();
     await fakePhoto(owner);
-    await send(owner, 'patch', '/me/profile', { objective: 'blind_date' }).expect(200);
+    await send(owner, 'patch', '/me/profile', { objectives: ['blind_date'] }).expect(200);
     const seen = await get(viewer, `/users/${owner.id}`).expect(200);
     expect(seen.body.profile.photoMode).toBe('blurred');
     expect(seen.body.profile.photos[0].full).toContain('e_blur:2000');
@@ -395,7 +395,7 @@ describe('Cloudinary (live)', () => {
     expect(await status(full.replace(/w_1080/, 'w_1200'))).toBe(401);
 
     // Blind date: the blurred URL works, the same URL with the blur removed does not.
-    await send(owner, 'patch', '/me/profile', { objective: 'blind_date' }).expect(200);
+    await send(owner, 'patch', '/me/profile', { objectives: ['blind_date'] }).expect(200);
     const blurred = (await get(viewer, `/users/${owner.id}`).expect(200)).body.profile.photos[0].full as string;
     expect(blurred).toContain('e_blur:2000');
     expect(await status(blurred)).toBe(200);

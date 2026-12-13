@@ -9,7 +9,7 @@ export type TextSource = {
   hobbies: string[];
   bio: string | null;
   lifeThoughts: string | null;
-  objective: Objective | null;
+  objectives: Objective[];
   partnerPreferences: string | null;
 };
 
@@ -28,7 +28,7 @@ const OBJECTIVE_TEXT: Record<Objective, string> = {
  */
 export function profileToText(p: TextSource): ProfileTexts {
   const hobbies = p.hobbies.map((h) => h.trim()).filter(Boolean).join(', ');
-  const looking = p.objective ? `Looking for ${OBJECTIVE_TEXT[p.objective]}.` : '';
+  const looking = p.objectives.length ? `Looking for ${p.objectives.map((o) => OBJECTIVE_TEXT[o]).join(' or ')}.` : '';
 
   const study =
     p.department && p.university

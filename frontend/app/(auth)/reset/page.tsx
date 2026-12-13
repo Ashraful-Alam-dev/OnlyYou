@@ -7,7 +7,7 @@ export const metadata: Metadata = { title: "Set a new password" };
 
 export default function ResetPage() {
   return (
-    <AuthCard title="Set a new password 🔑" description="Enter the code from your email and pick a new password. Every device will be logged out.">
+    <AuthCard title="Set a new password" description="Enter the emailed code and a new password. All devices get logged out.">
       <Suspense fallback={<FormSkeleton fields={3} />}>
         <ResetForm />
       </Suspense>

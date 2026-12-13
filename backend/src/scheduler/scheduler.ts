@@ -124,7 +124,7 @@ export class SchedulerService {
         (SELECT count(*) FROM users WHERE role = 'user' AND deleted_at IS NULL AND email_verified_at IS NOT NULL),
         (SELECT coalesce(jsonb_object_agg(k, n), '{}') FROM (SELECT coalesce(p.gender::text, 'unknown') k, count(*) n FROM profiles p JOIN users u ON u.id = p.user_id WHERE u.role = 'user' AND u.deleted_at IS NULL GROUP BY 1) g),
         (SELECT coalesce(jsonb_object_agg(k, n), '{}') FROM (SELECT coalesce(p.department, 'unknown') k, count(*) n FROM profiles p JOIN users u ON u.id = p.user_id WHERE u.role = 'user' AND u.deleted_at IS NULL GROUP BY 1) d),
-        (SELECT coalesce(jsonb_object_agg(k, n), '{}') FROM (SELECT coalesce(p.objective::text, 'unknown') k, count(*) n FROM profiles p JOIN users u ON u.id = p.user_id WHERE u.role = 'user' AND u.deleted_at IS NULL GROUP BY 1) o),
+        (SELECT coalesce(jsonb_object_agg(k, n), '{}') FROM (SELECT coalesce(o::text, 'unknown') k, count(*) n FROM profiles p JOIN users u ON u.id = p.user_id CROSS JOIN LATERAL unnest(CASE WHEN cardinality(p.objectives) = 0 THEN ARRAY[NULL]::objective[] ELSE p.objectives END) o WHERE u.role = 'user' AND u.deleted_at IS NULL GROUP BY 1) o),
         (SELECT count(*) FROM matches WHERE (created_at AT TIME ZONE 'Asia/Dhaka')::date = ${day}::date),
         0,
         (SELECT count(*) FROM reports WHERE (created_at AT TIME ZONE 'Asia/Dhaka')::date = ${day}::date),

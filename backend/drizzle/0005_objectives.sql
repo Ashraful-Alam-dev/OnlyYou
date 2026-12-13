@@ -1,0 +1,2 @@
+ALTER TABLE "profiles" ADD COLUMN "objectives" "objective"[] DEFAULT '{}'::objective[] NOT NULL;--> statement-breakpoint
+UPDATE "profiles" SET "objectives" = ARRAY["objective"] WHERE "objective" IS NOT NULL;

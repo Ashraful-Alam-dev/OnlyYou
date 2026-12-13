@@ -44,7 +44,7 @@ async function make(o: Opts = {}, role: 'user' | 'admin' = 'user'): Promise<U> {
     interestedIn: ['man'],
     ageMin: 20,
     ageMax: 25,
-    objective: 'long_term',
+    objectives: ['long_term'],
     universitySlug: 'du',
     division: 'dhaka',
     district: 'Dhaka',
@@ -114,8 +114,8 @@ describe('contacts on a match (D-029)', () => {
   });
 
   it('handles are cleaned up and checked; blind date stays blurred after a match', async () => {
-    const her = await make({ objective: 'blind_date' });
-    const him = await man({ objective: 'blind_date' });
+    const her = await make({ objectives: ['blind_date'] });
+    const him = await man({ objectives: ['blind_date'] });
     // Shots need a complete profile; the edit below recomputes her ring from real fields.
     await shoot(her, him);
     await shoot(him, her);
