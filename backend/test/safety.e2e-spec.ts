@@ -219,7 +219,7 @@ describe('admin', () => {
     await api().post(`/api/admin/users/${boss.id}/suspend`).set('Cookie', boss.cookie).send({ reason: 'test it', days: 1 }).expect(422);
 
     // The timed suspension ends: the scheduler lifts it once, even when run twice.
-    await db.update(users).set({ suspendedUntil: new Date(Date.now() - 1000) }).where(eq(users.id, bad.id));
+    await db.update(users).set({ suspendedUntil: sql`now() - interval '1 second'` }).where(eq(users.id, bad.id));
     expect(await scheduler.runOnce('lift-suspensions', 'lift-suspensions:test', () => scheduler.liftSuspensions())).toEqual({ lifted: 1 });
     expect(await scheduler.runOnce('lift-suspensions', 'lift-suspensions:test', () => scheduler.liftSuspensions())).toBeNull();
     await view(viewer, bad).expect(200);
@@ -240,7 +240,7 @@ describe('admin', () => {
     expect(await db.select().from(auditLogs).where(and(eq(auditLogs.action, 'system.auto_suspend'), eq(auditLogs.targetId, bad.id)))).toHaveLength(1);
 
     // Withdrawal: the time is up, they're back with a notification that links to Discover…
-    await db.update(users).set({ suspendedUntil: new Date(Date.now() - 1000) }).where(eq(users.id, bad.id));
+    await db.update(users).set({ suspendedUntil: sql`now() - interval '1 second'` }).where(eq(users.id, bad.id));
     expect((await scheduler.liftSuspensions()).lifted).toBe(1);
     const [note] = await db.select().from(notifications).where(and(eq(notifications.userId, bad.id), eq(notifications.type, 'system')));
     expect(note.data).toEqual({ kind: 'suspension_lifted', link: '/discover' });

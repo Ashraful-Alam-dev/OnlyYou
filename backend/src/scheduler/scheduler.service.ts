@@ -220,8 +220,8 @@ export class SchedulerService {
     ).rows;
     const pending = await send('pending_admirers', admirers);
 
-    // One nudge per evening at most: people told about admirers don't also get this one.
-    const told = admirers.map((a) => a.id);
+    // One nudge per evening at most: people told about admirers (in this run or an earlier one
+    // today) don't also get this one.
     const partners = (
       await this.db.execute<{ id: string; n: string }>(sql`
         SELECT u.id,
@@ -233,7 +233,10 @@ export class SchedulerService {
         FROM users u JOIN profiles p ON p.user_id = u.id
         WHERE ${away} AND ${notNudged('missing_partners')} AND p.completion >= ${MIN_COMPLETION}
           AND cardinality(p.interested_in) > 0
-          AND NOT (u.id::text = ANY(${told}::text[]))
+          AND NOT EXISTS (
+            SELECT 1 FROM notifications n
+            WHERE n.user_id = u.id AND n.type = 'system' AND n.data->>'kind' = 'pending_admirers'
+              AND n.created_at > now() - interval '20 hours')
         LIMIT ${NUDGE_BATCH}`)
     ).rows;
     const missing = await send('missing_partners', partners);

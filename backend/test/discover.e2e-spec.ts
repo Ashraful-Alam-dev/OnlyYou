@@ -2,7 +2,7 @@
 // campus, location `must`), keyset paging under inserts, simultaneous mutual shots, 20 shots a
 // day, block hides everywhere, notifications.
 import { INestApplication } from '@nestjs/common';
-import { and, count, eq } from 'drizzle-orm';
+import { and, count, eq, sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { signAccessToken } from '../src/auth/tokens';
@@ -199,6 +199,8 @@ describe('shots and matches', () => {
   it('a shot names the sender; repeats are free; the 21st is a 429', async () => {
     const me = await viewer();
     const targets = await makeMany(21);
+    // One insert gives all 21 the same created_at; make the first the newest so it is on page 1 of 20.
+    await db.update(profiles).set({ createdAt: sql`now() + interval '1 second'` }).where(eq(profiles.userId, targets[0].id));
     const first = await post(me, `/interests/${targets[0].id}`).expect(200);
     expect(first.body).toEqual({ matched: false, matchId: null, shotsLeft: 19 });
     // She sees who shot (D-025), can open the profile, and the bell counts it.
