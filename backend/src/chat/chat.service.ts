@@ -5,7 +5,8 @@ import type { Db } from '../db/client';
 import { DB } from '../db/database.module';
 import { matchReads, messages } from '../db/schema';
 import { ProfilesService } from '../profiles/profiles.service';
-import { RedisService } from '../redis/redis.module';
+import { RealtimeService } from '../realtime/realtime.service';
+import { RedisService, redisLog } from '../redis/redis.service';
 
 export const MAX_BODY = 2000;
 const TICKET_TTL = 60;
@@ -50,6 +51,7 @@ export class ChatService {
     @Inject(DB) private readonly db: Db,
     private readonly redis: RedisService,
     private readonly profiles: ProfilesService,
+    private readonly realtime: RealtimeService,
   ) {}
 
   // ---------- who may talk ----------
@@ -163,6 +165,14 @@ export class ChatService {
     return this.upsertRead(this.db, me, matchId, capped);
   }
 
+  /** markRead, then tell the chat (blue ticks) and my other tabs (badge). */
+  async markReadAndNotify(me: string, matchId: string, upToId: number): Promise<{ lastReadId: number }> {
+    const lastReadId = await this.markRead(me, matchId, upToId);
+    this.realtime.toMatch(matchId, 'message:read', { matchId, userId: me, upToId: lastReadId });
+    this.realtime.toUser(me, 'chats:changed', { matchId });
+    return { lastReadId };
+  }
+
   private async upsertRead(db: Pick<Db, 'insert'>, me: string, matchId: string, upToId: number): Promise<number> {
     const [row] = await db
       .insert(matchReads)
@@ -274,6 +284,7 @@ export class ChatService {
   async ticket(userId: string, sid: string): Promise<{ ticket: string; expiresIn: number }> {
     const ticket = randomBytes(24).toString('base64url');
     await (await this.redis.ready()).set(ticketKey(ticket), JSON.stringify({ userId, sid }), 'EX', TICKET_TTL);
+    redisLog('SET', `socket ticket for ${userId} ttl=${TICKET_TTL}s`);
     return { ticket, expiresIn: TICKET_TTL };
   }
 
@@ -281,21 +292,25 @@ export class ChatService {
   async redeem(ticket: unknown): Promise<{ userId: string; sid: string } | null> {
     if (typeof ticket !== 'string' || ticket.length < 20 || ticket.length > 64) return null;
     const raw = await (await this.redis.ready()).getdel(ticketKey(ticket));
+    redisLog('GETDEL', `socket ticket -> ${raw ? 'redeemed' : 'unknown/used'}`);
     return raw ? (JSON.parse(raw) as { userId: string; sid: string }) : null;
   }
 
   async setOnline(userId: string): Promise<void> {
     await (await this.redis.ready()).set(`presence:${userId}`, '1', 'EX', PRESENCE_TTL);
+    redisLog('SET', `presence:${userId} ttl=${PRESENCE_TTL}s`);
   }
 
   async setOffline(userId: string): Promise<void> {
     await (await this.redis.ready()).del(`presence:${userId}`);
+    redisLog('DEL', `presence:${userId}`);
   }
 
   async onlineMany(ids: string[]): Promise<Set<string>> {
     if (ids.length === 0) return new Set();
     try {
       const vals = await (await this.redis.ready()).mget(ids.map((id) => `presence:${id}`));
+      redisLog('MGET', `presence of ${ids.length} user(s), ${vals.filter((v) => v !== null).length} online`);
       return new Set(ids.filter((_, i) => vals[i] !== null));
     } catch {
       return new Set();

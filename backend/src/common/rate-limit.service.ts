@@ -1,14 +1,12 @@
 import {
-  Global,
   HttpException,
   HttpStatus,
   Injectable,
   Logger,
-  Module,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
-import { RedisService } from '../redis/redis.module';
+import { RedisService, redisLog } from '../redis/redis.service';
 
 /** 429 that also tells the client when to come back (the error filter sets `Retry-After`). */
 export class TooManyRequestsException extends HttpException {
@@ -62,6 +60,7 @@ export class RateLimitService {
         limit,
         randomUUID(),
       )) as number;
+      redisLog('EVAL', `rl:${name}:${key} limit=${limit}/${windowSeconds}s -> ${waitMs > 0 ? `blocked ${waitMs}ms` : 'allowed'}`);
     } catch (err) {
       this.logger.warn(`rate limit ${name} unavailable: ${(err as Error).message}`);
       throw new ServiceUnavailableException(
@@ -74,7 +73,3 @@ export class RateLimitService {
     }
   }
 }
-
-@Global()
-@Module({ providers: [RateLimitService], exports: [RateLimitService] })
-export class RateLimitModule {}

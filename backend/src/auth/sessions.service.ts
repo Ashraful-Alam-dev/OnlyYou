@@ -2,12 +2,12 @@ import { ConflictException, ForbiddenException, Inject, Injectable, Logger, Opti
 import { ConfigService } from '@nestjs/config';
 import { and, eq, gt, isNull } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
-import { AuditService } from '../audit/audit.module';
+import { AuditService } from '../audit/audit.service';
 import type { Db } from '../db/client';
 import { DB } from '../db/database.module';
 import { refreshTokens, User, users } from '../db/schema';
 import { RealtimeService } from '../realtime/realtime.service';
-import { RedisService } from '../redis/redis.module';
+import { RedisService, redisLog } from '../redis/redis.service';
 import { isSuspended, revokedSidKey } from './guards';
 import { newRefreshToken, Role, sha256, signAccessToken } from './tokens';
 
@@ -196,6 +196,7 @@ export class SessionsService {
     const multi = redis.multi();
     for (const id of familyIds) multi.set(revokedSidKey(id), '1', 'EX', this.accessSeconds);
     await multi.exec();
+    redisLog('SET', `deny-list ${familyIds.length} session famil${familyIds.length === 1 ? 'y' : 'ies'}`);
     // Open chat sockets of those sessions close now, not when they next reconnect.
     this.realtime?.disconnectSessions(familyIds);
   }

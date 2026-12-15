@@ -4,6 +4,11 @@ import type { Db } from '../db/client';
 import { DB } from '../db/database.module';
 import { notifications } from '../db/schema';
 import { ProfilesService } from '../profiles/profiles.service';
+import { RedisService } from '../redis/redis.service';
+import { unreadKey } from './keys';
+
+/** The bell badge is asked on every page change and focus: cached briefly, dropped on any change. */
+const UNREAD_TTL = 60;
 
 /** Notifications whose actor is blocked either way are never shown (blocked users vanish everywhere). */
 const notBlocked = (me: string) => sql`NOT EXISTS (
@@ -16,6 +21,7 @@ export class NotificationsService {
   constructor(
     @Inject(DB) private readonly db: Db,
     private readonly profiles: ProfilesService,
+    private readonly redis: RedisService,
   ) {}
 
   /** GET /notifications: newest first, keyset on the id. A shot names its sender (D-025). */
@@ -43,13 +49,15 @@ export class NotificationsService {
   }
 
   /** The bell badge (capped at 99: the badge never shows more). */
-  async unreadCount(me: string): Promise<{ count: number }> {
-    const res = await this.db.execute<{ count: number }>(sql`
-      SELECT count(*)::int AS count FROM (
-        SELECT 1 FROM ${notifications}
-        WHERE ${notifications.userId} = ${me} AND ${notifications.readAt} IS NULL AND ${notBlocked(me)}
-        LIMIT 99) x`);
-    return { count: res.rows[0]?.count ?? 0 };
+  unreadCount(me: string): Promise<{ count: number }> {
+    return this.redis.getOrSet(unreadKey(me), UNREAD_TTL, async () => {
+      const res = await this.db.execute<{ count: number }>(sql`
+        SELECT count(*)::int AS count FROM (
+          SELECT 1 FROM ${notifications}
+          WHERE ${notifications.userId} = ${me} AND ${notifications.readAt} IS NULL AND ${notBlocked(me)}
+          LIMIT 99) x`);
+      return { count: res.rows[0]?.count ?? 0 };
+    });
   }
 
   /** Mark some (or, with no ids, all) of my notifications read. */
@@ -64,6 +72,7 @@ export class NotificationsService {
           ids && ids.length ? inArray(notifications.id, ids) : undefined,
         ),
       );
+    await this.redis.invalidate(unreadKey(me));
     return this.unreadCount(me);
   }
 }

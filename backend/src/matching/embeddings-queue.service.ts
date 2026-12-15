@@ -1,7 +1,8 @@
 import { InjectQueue } from '@nestjs/bullmq';
-import { Injectable, Logger, Module } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import type { Queue } from 'bullmq';
-import { QUEUE, registerQueues, type EmbedJob } from '../queues/queues';
+import { QUEUE, type EmbedJob } from '../queues/queues';
+import { jobLog } from '../common/job-log';
 
 /** Edits within this window are folded into one embedding run (system_design §4.6). */
 export const EMBED_DEBOUNCE_MS = 30_000;
@@ -29,16 +30,10 @@ export class EmbeddingsQueue {
           deduplication: { id: embedDedupeId(userId), ttl: EMBED_DEBOUNCE_MS, extend: true, replace: true },
         },
       );
+      jobLog('embeddings', `queued for user ${userId} (runs in ${EMBED_DEBOUNCE_MS / 1000}s)`, 'queue');
     } catch (err) {
       // Redis down must not fail a profile save: the reconciler re-queues stale embeddings.
       this.logger.warn(`embed job for ${userId} not queued: ${(err as Error).message}`);
     }
   }
 }
-
-@Module({
-  imports: [registerQueues('embeddings')],
-  providers: [EmbeddingsQueue],
-  exports: [EmbeddingsQueue],
-})
-export class EmbeddingsQueueModule {}

@@ -13,9 +13,9 @@ import { ageOn, dhakaToday } from '../common/dhaka-time';
 import type { Db } from '../db/client';
 import { DB } from '../db/database.module';
 import { blocks, gender, interests, hideCampus, locationPriority, locationScope, matches, objective, photos, profiles, universities, uploads, users, visibility } from '../db/schema';
-import { bestMatchKey, discoverKeys } from '../discover/keys';
-import { EmbeddingsQueue } from '../matching/embeddings.queue';
-import { RedisService } from '../redis/redis.module';
+import { bestMatchKey, discoverKeys, myProfileKey, viewerKey } from '../discover/keys';
+import { EmbeddingsQueue } from '../matching/embeddings-queue.service';
+import { RedisService } from '../redis/redis.service';
 import { CloudinaryService, PhotoVariant } from '../uploads/cloudinary.service';
 import { Completion, profileCompletion } from './completion';
 import type { UpdateProfileDto, UpdateSettingsDto } from './dto';
@@ -25,6 +25,8 @@ import { PhotoMode, PhotoUrls, ProfileReadModel, Relation, photoMode, toPublicPr
 type Tx = Pick<Db, 'select' | 'update' | 'insert' | 'delete' | 'execute'>;
 
 const PROFILE_TTL = 10 * 60;
+/** GET /me/profile; short, because `age` changes at Dhaka midnight. */
+const MY_PROFILE_TTL = 5 * 60;
 /** Signed URLs never expire on the free plan (D-004); the cache just saves re-signing. */
 const PURL_TTL = 50 * 60;
 
@@ -79,13 +81,21 @@ export class ProfilesService {
 
   /** Drop `profile:{id}`, my lists (and any extra keys) after the change has committed. */
   invalidate(userId: string, ...extraKeys: string[]): Promise<void> {
-    return this.redis.invalidate(profileKey(userId), ...discoverKeys(userId), bestMatchKey(userId), ...extraKeys);
+    return this.redis.invalidate(profileKey(userId), myProfileKey(userId), viewerKey(userId), ...discoverKeys(userId), bestMatchKey(userId), ...extraKeys);
   }
 
   // ---------- my profile ----------
 
-  /** Everything the owner sees and edits: all fields, settings, photos, the ring. */
-  async mine(userId: string) {
+  /**
+   * Everything the owner sees and edits: all fields, settings, photos, the ring. Cached in Redis
+   * (`me:{id}`) and dropped by invalidate() on every change of mine; the TTL stays under the
+   * signed-URL cache, so a cached page never holds a URL older than its own cache entry.
+   */
+  mine(userId: string) {
+    return this.redis.getOrSet(myProfileKey(userId), MY_PROFILE_TTL, () => this.loadMine(userId));
+  }
+
+  private async loadMine(userId: string) {
     const [row] = await this.db
       .select({ p: profiles, email: users.email, verifiedAt: users.emailVerifiedAt, uni: universities })
       .from(profiles)

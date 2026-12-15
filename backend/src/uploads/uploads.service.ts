@@ -1,27 +1,20 @@
-import {
-  BadRequestException,
-  ConflictException,
-  Inject,
-  Injectable,
-  Logger,
-  NotFoundException,
-  UnprocessableEntityException,
-} from '@nestjs/common';
+import { InjectQueue } from '@nestjs/bullmq';
+import { BadRequestException, Inject, Injectable, Logger, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
+import type { Queue } from 'bullmq';
 import { and, eq } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
-import { RateLimitService } from '../common/rate-limit';
+import { RateLimitService } from '../common/rate-limit.service';
 import type { Db } from '../db/client';
 import { DB } from '../db/database.module';
 import { pdfImports, photos, uploads } from '../db/schema';
 import { ImportsService } from '../imports/imports.service';
 import type { ConfirmUploadDto } from '../profiles/dto';
 import { ProfilesService, purlKeys } from '../profiles/profiles.service';
-import { CloudinaryService, MAX_PDF_BYTES, MAX_PHOTO_BYTES, PHOTO_FORMATS, StoredImage } from './cloudinary.service';
+import { QUEUE, type PhotoJob } from '../queues/queues';
+import { CloudinaryService, MAX_PDF_BYTES, MAX_PHOTO_BYTES, PHOTO_FORMATS } from './cloudinary.service';
+import { MAX_PHOTOS, PhotoIntakeService, photoJobId, photoLimit, type Upload } from './photo-intake.service';
 
-type Upload = typeof uploads.$inferSelect;
-
-/** 1 profile photo + 4 extra (spec §2). */
-export const MAX_PHOTOS = 5;
+export { MAX_PHOTOS } from './photo-intake.service';
 
 /**
  * Signed private uploads (system_design.md §4.2). The file goes from the browser straight to
@@ -37,6 +30,8 @@ export class UploadsService {
     private readonly profiles: ProfilesService,
     private readonly limits: RateLimitService,
     private readonly imports: ImportsService,
+    private readonly intake: PhotoIntakeService,
+    @InjectQueue(QUEUE.photos) private readonly photoQueue: Queue<PhotoJob>,
   ) {}
 
   /** Step 1: a pending `uploads` row with a random public id, and the signed form fields. */
@@ -69,7 +64,8 @@ export class UploadsService {
 
   /**
    * Step 3: the browser reports what Cloudinary answered. We check Cloudinary's signature on that
-   * answer, then ask Cloudinary itself what it stored (size, format, private) before using it.
+   * answer here; asking Cloudinary what it stored (size, format, private) and attaching the photo
+   * runs as a `photos` job in the worker. A CV is checked here and goes to the OCR queue.
    */
   async confirm(userId: string, dto: ConfirmUploadDto) {
     const [upload] = await this.db
@@ -85,14 +81,60 @@ export class UploadsService {
     return upload.kind === 'pdf' ? this.confirmPdf(userId, upload) : this.confirmPhoto(userId, upload);
   }
 
+  /**
+   * Queues the photo and answers at once with `processing`; the browser then polls
+   * GET /uploads/:id/status. Several photos picked together are each confirmed and queued, and the
+   * worker checks them in parallel. A retried confirm (slow network) returns the photo if it is
+   * already in, and never queues it twice (one job id per upload).
+   */
   private async confirmPhoto(userId: string, upload: Upload) {
-    // A retried confirm (slow network) returns the same photo instead of failing.
-    if (upload.status === 'ready') return this.photoResult(userId, upload.id);
+    if (upload.status === 'ready') return { status: 'ready' as const, uploadId: upload.id, ...(await this.photoResult(userId, upload.id)) };
 
-    const stored = await this.checkStored(upload, PHOTO_FORMATS, MAX_PHOTO_BYTES, 'photo');
-    await this.attachPhoto(userId, upload, stored);
-    this.logger.log(`photo ready ${userId}: ${upload.publicId} (${stored.bytes} bytes ${stored.format})`);
-    return this.photoResult(userId, upload.id);
+    // Cheap early answer when every slot is already taken (the job checks again under a lock).
+    if ((await this.db.$count(photos, eq(photos.userId, userId))) >= MAX_PHOTOS) {
+      await this.intake.reject(upload.id, upload.publicId, 'photo limit');
+      throw photoLimit();
+    }
+    await this.intake.setStatus(upload.id, { status: 'processing' });
+    try {
+      await this.photoQueue.add('check', { uploadId: upload.id }, { jobId: photoJobId(upload.id) });
+      this.logger.log(`photo queued ${userId}: upload ${upload.id} (${upload.publicId})`);
+    } catch (err) {
+      // Redis down: the queue can't take it, so check it here instead of failing the upload.
+      this.logger.warn(`photo queue unavailable (${(err as Error).message}): checking upload ${upload.id} inline`);
+      await this.intake.process(upload.id);
+    }
+    return { status: 'processing' as const, uploadId: upload.id };
+  }
+
+  /**
+   * GET /uploads/:id/status, polled by the edit page after confirm:
+   * processing → ready (with my photos) or failed (with the reason). `pending` means it was signed
+   * but never confirmed. A job that went missing (Redis lost it) is queued again here.
+   */
+  async photoStatus(userId: string, uploadId: string) {
+    const [upload] = await this.db
+      .select()
+      .from(uploads)
+      .where(and(eq(uploads.id, uploadId), eq(uploads.userId, userId), eq(uploads.kind, 'photo')));
+    if (!upload) throw new NotFoundException('That upload was not found.');
+    if (upload.status === 'ready') return { status: 'ready' as const, uploadId, ...(await this.photoResult(userId, upload.id)) };
+
+    const job = await this.intake.getStatus(uploadId);
+    if (upload.status === 'deleted') {
+      return job?.status === 'failed' ? { ...job, uploadId } : { status: 'failed' as const, uploadId, code: 'rejected', message: "That photo couldn't be added." };
+    }
+    if (!job) return { status: 'pending' as const, uploadId };
+    if (job.status === 'failed') return { ...job, uploadId };
+
+    const queued = await this.photoQueue.getJob(photoJobId(uploadId)).catch(() => undefined);
+    if (!queued) {
+      this.logger.warn(`photo job for upload ${uploadId} was missing: queued again`);
+      await this.photoQueue.add('check', { uploadId }, { jobId: photoJobId(uploadId) }).catch((err: Error) => {
+        this.logger.warn(`photo job for upload ${uploadId} not queued: ${err.message}`);
+      });
+    }
+    return { status: 'processing' as const, uploadId };
   }
 
   /**
@@ -105,7 +147,7 @@ export class UploadsService {
       if (existing) return this.imports.view(userId, existing.id);
     }
     // A renamed png/docx is stored with its real format by Cloudinary, so it fails here.
-    const stored = await this.checkStored(upload, ['pdf'], MAX_PDF_BYTES, 'PDF');
+    const stored = await this.intake.checkStored(upload, ['pdf'], MAX_PDF_BYTES, 'PDF');
     const importId = await this.db.transaction(async (tx) => {
       await tx
         .update(uploads)
@@ -120,53 +162,6 @@ export class UploadsService {
     return this.imports.view(userId, importId);
   }
 
-  /** What Cloudinary really stored must be private, an allowed format and small enough. */
-  private async checkStored(upload: Upload, formats: readonly string[], maxBytes: number, what: string): Promise<StoredImage> {
-    const stored = await this.cloudinary.resource(upload.publicId);
-    if (!stored) throw new UnprocessableEntityException({ message: `The ${what} did not arrive. Please upload it again.`, code: 'not_uploaded' });
-    if (stored.type !== 'authenticated') {
-      await this.reject(upload.id, upload.publicId, 'not private');
-      throw new UnprocessableEntityException({ message: 'That upload is not private.', code: 'not_private' });
-    }
-    if (!formats.includes(stored.format)) {
-      await this.reject(upload.id, upload.publicId, `format ${stored.format}`);
-      const message = what === 'PDF' ? 'That file is not a real PDF.' : 'Photos must be JPG, PNG or WebP.';
-      throw new UnprocessableEntityException({ message, code: 'bad_format' });
-    }
-    if (stored.bytes > maxBytes) {
-      await this.reject(upload.id, upload.publicId, `${stored.bytes} bytes`);
-      throw new UnprocessableEntityException({ message: `That ${what} is bigger than 5 MB.`, code: 'too_big' });
-    }
-    return stored;
-  }
-
-  /**
-   * Turns a stored private image into one of my photos, at the lowest free position. Used by
-   * confirm and by "use the face from my CV".
-   */
-  async attachPhoto(userId: string, upload: Upload, stored: Pick<StoredImage, 'bytes' | 'format'>) {
-    try {
-      await this.db.transaction(async (tx) => {
-        // The row lock makes two parallel confirms of one user take turns, so they can't both
-        // see 4 photos and both add a 5th and 6th.
-        await this.profiles.lock(tx, userId);
-        const taken = new Set((await tx.select({ p: photos.position }).from(photos).where(eq(photos.userId, userId))).map((r) => r.p));
-        if (taken.size >= MAX_PHOTOS) throw photoLimit();
-        const position = [0, 1, 2, 3, 4].find((p) => !taken.has(p))!;
-        await tx
-          .update(uploads)
-          .set({ status: 'ready', bytes: stored.bytes, format: stored.format, confirmedAt: new Date() })
-          .where(eq(uploads.id, upload.id));
-        await tx.insert(photos).values({ userId, uploadId: upload.id, position });
-        await this.profiles.recompute(tx, userId);
-      });
-    } catch (err) {
-      if (err instanceof ConflictException) await this.reject(upload.id, upload.publicId, 'photo limit');
-      throw err;
-    }
-    await this.profiles.invalidate(userId);
-  }
-
   /** The face from my CV becomes a photo. 404 if the import found none; repeat calls return it. */
   async photoFromImport(userId: string, importId: string) {
     const photo = await this.imports.suggestedPhoto(userId, importId);
@@ -174,7 +169,7 @@ export class UploadsService {
       ? await this.db.select().from(uploads).where(and(eq(uploads.id, photo.uploadId), eq(uploads.userId, userId)))
       : [];
     if (!upload || upload.status === 'deleted') throw new NotFoundException('No photo was found on that PDF.');
-    if (upload.status !== 'ready') await this.attachPhoto(userId, upload, { bytes: upload.bytes ?? 0, format: upload.format ?? 'jpg' });
+    if (upload.status !== 'ready') await this.intake.attachPhoto(userId, upload, { bytes: upload.bytes ?? 0, format: upload.format ?? 'jpg' });
     return this.photoResult(userId, upload.id);
   }
 
@@ -227,20 +222,9 @@ export class UploadsService {
     await tx.insert(photos).values(ordered.map((p, position) => ({ id: p.id, userId, uploadId: p.uploadId, position, createdAt: p.createdAt })));
   }
 
-  /** A bad upload: mark it deleted and remove the file from Cloudinary. */
-  async reject(uploadId: string, publicId: string, why: string) {
-    this.logger.warn(`upload rejected ${publicId}: ${why}`);
-    await this.db.update(uploads).set({ status: 'deleted' }).where(eq(uploads.id, uploadId));
-    await this.cloudinary.destroy(publicId);
-  }
-
   private async photoResult(userId: string, uploadId: string) {
     const me = await this.profiles.mine(userId);
     const [row] = await this.db.select({ id: photos.id }).from(photos).where(eq(photos.uploadId, uploadId));
     return { photo: me.photos.find((p) => p.id === row?.id) ?? null, photos: me.photos, completion: me.completion };
   }
 }
-
-const photoLimit = () =>
-  new ConflictException({ message: 'You already have 5 photos. Delete one to add another.', code: 'photo_limit' });
-

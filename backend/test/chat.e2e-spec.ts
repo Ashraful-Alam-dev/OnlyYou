@@ -90,10 +90,10 @@ afterEach(() => {
   for (const s of sockets.splice(0)) s.disconnect();
 });
 afterAll(async () => {
-  await app.close();
-  await app2.close();
+  // Two apps, each with a Socket.IO Redis adapter and queues: closing them can take a while.
+  await Promise.all([app.close(), app2.close()]);
   await pool.end();
-});
+}, 60_000);
 
 describe('live chat', () => {
   it('two people chat live; a reconnect keeps the full history; Seen marks travel', async () => {

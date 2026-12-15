@@ -1,17 +1,18 @@
 import { BullModule } from '@nestjs/bullmq';
 import { ConfigService } from '@nestjs/config';
 import type { ConnectionOptions, DefaultJobOptions } from 'bullmq';
-import type { OtpMail } from '../mail/mail.module';
+import type { OtpMail } from '../mail/mail.service';
 
 /**
  * BullMQ queues (system_design.md §2). The api only adds jobs; the worker runs them (D-002).
  * More queues (notifications, scheduled) arrive with the features that use them.
  */
-export const QUEUE = { mail: 'mail', ocr: 'ocr', embeddings: 'embeddings' } as const;
+export const QUEUE = { mail: 'mail', ocr: 'ocr', embeddings: 'embeddings', photos: 'photos' } as const;
 
 export type MailJob = OtpMail;
 export type OcrJob = { importId: string };
 export type EmbedJob = { userId: string };
+export type PhotoJob = { uploadId: string };
 
 /**
  * Shared settings: the same Redis as the cache, keys under "<REDIS_PREFIX>:" so FeePay and the
@@ -36,6 +37,10 @@ const DEFAULTS: Record<keyof typeof QUEUE, DefaultJobOptions> = {
   // The model may still be downloading on a fresh worker: 3 tries. profile_embeddings is the
   // record (the reconciler re-queues stale rows), so Redis keeps nothing.
   embeddings: { attempts: 3, backoff: { type: 'exponential', delay: 15_000 }, removeOnComplete: true, removeOnFail: true },
+  // A photo the browser already put on Cloudinary: check it and attach it. Retries only cover
+  // Cloudinary or the database being briefly down; a bad file fails at once. `uploads` and the
+  // short-lived status key hold the result, so Redis keeps no finished jobs.
+  photos: { attempts: 3, backoff: { type: 'exponential', delay: 3000 }, removeOnComplete: true, removeOnFail: true },
 };
 
 export const registerQueues = (...names: (keyof typeof QUEUE)[]) =>

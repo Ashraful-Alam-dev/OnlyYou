@@ -9,16 +9,16 @@ import {
 } from '@nestjs/common';
 import { and, eq, isNull, or, sql } from 'drizzle-orm';
 import { dhakaToday } from '../common/dhaka-time';
-import { TooManyRequestsException } from '../common/rate-limit';
+import { TooManyRequestsException } from '../common/rate-limit.service';
 import type { Db } from '../db/client';
 import { DB } from '../db/database.module';
 import { blocks, interests, matches, notifications, profiles, users } from '../db/schema';
-import { RedisService } from '../redis/redis.module';
+import { RedisService, redisLog } from '../redis/redis.service';
 import { ProfilesService } from '../profiles/profiles.service';
 import { dhakaMidnightAfter } from './cursor';
 import { DiscoverService } from './discover.service';
-import { bestMatchKey, discoverKeys } from './keys';
-import { AuditService } from '../audit/audit.module';
+import { bestMatchKey, discoverKeys, unreadKey } from './keys';
+import { AuditService } from '../audit/audit.service';
 import { RealtimeService } from '../realtime/realtime.service';
 
 export const SHOTS_PER_DAY = 20;
@@ -107,7 +107,7 @@ export class InterestsService {
     });
 
     if (!result) await this.uncountShot(me, day);
-    await this.redis.invalidate(...discoverKeys(me), ...discoverKeys(target));
+    await this.redis.invalidate(...discoverKeys(me), ...discoverKeys(target), ...(result ? [unreadKey(target), unreadKey(me)] : []));
     // Push after the commit: the bell refreshes now; a match opens its chat room for both.
     if (result) {
       this.realtime?.toUser(target, 'notification:new', { type: result.matched ? 'match' : 'interest' });
@@ -157,6 +157,7 @@ export class InterestsService {
       const redis = await this.redis.ready();
       const key = shotsKey(me, day);
       const [[, used]] = (await redis.multi().incr(key).expireat(key, dhakaMidnightAfter(day)).exec()) as [[null, number]];
+      redisLog('INCR', `${key} -> ${used}`);
       return used;
     } catch (err) {
       // Fail closed like every other limit (system_design §9).
@@ -167,11 +168,13 @@ export class InterestsService {
 
   private async uncountShot(me: string, day: string): Promise<void> {
     await (await this.redis.ready()).decr(shotsKey(me, day)).catch(() => undefined);
+    redisLog('DECR', shotsKey(me, day));
   }
 
   async shotsLeft(me: string, day = dhakaToday()): Promise<number> {
     try {
       const used = Number(await (await this.redis.ready()).get(shotsKey(me, day))) || 0;
+      redisLog('GET', `${shotsKey(me, day)} -> ${used}`);
       return Math.max(0, SHOTS_PER_DAY - used);
     } catch {
       return SHOTS_PER_DAY;
@@ -202,13 +205,13 @@ export class InterestsService {
       return ended;
     });
     for (const m of closed) this.realtime?.closeMatch(m.id, [me, target]);
-    await this.redis.invalidate(...discoverKeys(me), ...discoverKeys(target), bestMatchKey(me), bestMatchKey(target));
+    await this.redis.invalidate(...discoverKeys(me), ...discoverKeys(target), bestMatchKey(me), bestMatchKey(target), unreadKey(me), unreadKey(target));
     this.logger.log(`block ${me} → ${target}`);
   }
 
   async unblock(me: string, target: string): Promise<void> {
     await this.db.delete(blocks).where(and(eq(blocks.blockerId, me), eq(blocks.blockedId, target)));
-    await this.redis.invalidate(...discoverKeys(me), ...discoverKeys(target));
+    await this.redis.invalidate(...discoverKeys(me), ...discoverKeys(target), unreadKey(me), unreadKey(target));
   }
 
   /** People I blocked (for the settings page). Names only. */

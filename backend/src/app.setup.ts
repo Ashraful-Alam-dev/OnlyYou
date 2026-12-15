@@ -3,7 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import cookieParser from 'cookie-parser';
 import { csrfGuard, httpsOnly } from './common/csrf';
-import { AuditService } from './audit/audit.module';
+import { AuditService } from './audit/audit.service';
 import { ErrorFilter } from './common/error.filter';
 import { RedisIoAdapter } from './realtime/redis-io.adapter';
 

@@ -10,13 +10,13 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { eq } from 'drizzle-orm';
-import { AuditService } from '../audit/audit.module';
+import { AuditService } from '../audit/audit.service';
 import { ageOn, dhakaToday, isRealDate } from '../common/dhaka-time';
 import { emailDomain, isWebmail } from '../common/email-domain';
 import type { Db } from '../db/client';
 import { DB } from '../db/database.module';
 import { profiles, universities, users } from '../db/schema';
-import { MailService } from '../mail/mail.module';
+import { MailService } from '../mail/mail.service';
 import { profileCompletion } from '../profiles/completion';
 import { findUniversityByEmail } from '../universities/university-lookup';
 import type { LoginDto, ResetDto, SignupDto, VerifyEmailDto } from './dto';

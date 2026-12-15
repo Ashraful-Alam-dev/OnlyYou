@@ -18,10 +18,44 @@ const TYPES = ["image/jpeg", "image/png", "image/webp"];
 
 export type Signed = { uploadUrl: string; fields: Record<string, string>; publicId: string };
 export type Uploaded = { public_id: string; version: number; signature: string };
-/** One file of a batch: waiting for a slot, on its way, or failed (stays, with Retry). */
-type Uploading = { key: string; file: File; preview: string; progress: number; status: "queued" | "uploading" | "failed"; error?: string };
+/**
+ * One file of a batch: waiting for a slot, on its way to Cloudinary, being checked by the server
+ * (a background job), or failed (stays, with Retry).
+ */
+type Uploading = {
+  key: string;
+  file: File;
+  preview: string;
+  progress: number;
+  status: "queued" | "uploading" | "processing" | "failed";
+  error?: string;
+};
 /** How many files go up at the same time; the rest wait their turn. */
 const PARALLEL = 3;
+
+type PhotoDone = { photos: Photo[]; completion: Completion };
+/** POST /uploads/confirm and GET /uploads/:id/status for a photo. */
+type PhotoStatus =
+  | ({ status: "ready"; uploadId: string } & PhotoDone)
+  | { status: "processing" | "pending"; uploadId: string }
+  | { status: "failed"; uploadId: string; code: string; message: string };
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * The server checks and attaches each photo in a background job; ask how it went until it is
+ * ready or failed. Starts quick (most photos take well under a second) and slows down.
+ */
+async function waitForPhoto(uploadId: string): Promise<PhotoDone> {
+  const until = Date.now() + 90_000;
+  for (let delay = 500; Date.now() < until; delay = Math.min(delay * 1.5, 3000)) {
+    await sleep(delay);
+    const s = await api<PhotoStatus>(`/uploads/${uploadId}/status`);
+    if (s.status === "ready") return s;
+    if (s.status === "failed") throw new Error(s.message);
+  }
+  throw new Error("This is taking too long. Try again.");
+}
 
 /**
  * Sends the file straight to Cloudinary with the signed fields (it never passes through our
@@ -72,10 +106,18 @@ export function PhotoGrid({ photos, onChange }: { photos: Photo[]; onChange: (pa
     try {
       const signed = await api<Signed>("/uploads/sign", { method: "POST", body: { kind: "photo" } });
       const up = await uploadToCloudinary(signed, item.file, (progress) => patch(item.key, { progress }));
-      const done = await api<{ photos: Photo[]; completion: Completion }>("/uploads/confirm", {
+      const confirmed = await api<PhotoStatus>("/uploads/confirm", {
         method: "POST",
         body: { publicId: up.public_id, version: up.version, signature: up.signature },
       });
+      if (confirmed.status === "failed") throw new Error(confirmed.message);
+      let done: PhotoDone;
+      if (confirmed.status === "ready") done = confirmed;
+      else {
+        // On Cloudinary already; the server checks and attaches it in a background job.
+        patch(item.key, { status: "processing", progress: 100 });
+        done = await waitForPhoto(confirmed.uploadId);
+      }
       // Parallel confirms can answer out of order. Photos only grow during a batch (delete and
       // reorder wait), so an answer with fewer photos than we show is older: keep ours.
       if (done.photos.length >= photosRef.current.length) {
@@ -295,7 +337,15 @@ export function PhotoGrid({ photos, onChange }: { photos: Photo[]; onChange: (pa
               exit={{ opacity: 0 }}
               className={cn("relative aspect-square overflow-hidden rounded-lg border", u.status === "failed" && "border-destructive")}
               aria-busy={u.status !== "failed"}
-              aria-label={u.status === "failed" ? `Upload failed: ${u.error}` : u.status === "queued" ? "Waiting to upload" : `Uploading, ${u.progress}%`}
+              aria-label={
+                u.status === "failed"
+                  ? `Upload failed: ${u.error}`
+                  : u.status === "queued"
+                    ? "Waiting to upload"
+                    : u.status === "processing"
+                      ? "Checking photo"
+                      : `Uploading, ${u.progress}%`
+              }
             >
               {/* eslint-disable-next-line @next/next/no-img-element -- a local blob: preview */}
               <img src={u.preview} alt="" className={cn("size-full object-cover", u.status === "failed" ? "opacity-40 grayscale" : "opacity-50 blur-[1px]")} />
@@ -318,7 +368,18 @@ export function PhotoGrid({ photos, onChange }: { photos: Photo[]; onChange: (pa
                     <motion.div className="h-full bg-primary" animate={{ width: `${u.progress}%` }} transition={{ ease: "linear", duration: 0.15 }} />
                   </div>
                   <span className="absolute inset-0 grid place-items-center text-xs font-medium tabular-nums">
-                    {u.status === "queued" ? "Waiting…" : u.progress < 100 ? `${u.progress}%` : <Spinner />}
+                    {u.status === "queued" ? (
+                      "Waiting…"
+                    ) : u.status === "processing" ? (
+                      <span className="flex flex-col items-center gap-1">
+                        <Spinner />
+                        Checking…
+                      </span>
+                    ) : u.progress < 100 ? (
+                      `${u.progress}%`
+                    ) : (
+                      <Spinner />
+                    )}
                   </span>
                 </>
               )}

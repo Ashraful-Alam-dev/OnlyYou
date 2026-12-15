@@ -6,7 +6,7 @@ import type { Response } from 'supertest';
 import { AppModule } from '../src/app.module';
 import { configureApp } from '../src/app.setup';
 import { createDb, Db } from '../src/db/client';
-import { MailService, OtpMail } from '../src/mail/mail.module';
+import { MailService, OtpMail } from '../src/mail/mail.service';
 
 /** Stands in for Brevo: keeps every email in memory so tests can read the codes. */
 export class FakeMail {

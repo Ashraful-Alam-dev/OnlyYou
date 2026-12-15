@@ -1,4 +1,4 @@
-import { Global, Injectable, Logger, Module } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { v2 as cloudinary } from 'cloudinary';
 import { timingSafeEqual } from 'node:crypto';
@@ -183,7 +183,3 @@ export class CloudinaryService {
     });
   }
 }
-
-@Global()
-@Module({ providers: [CloudinaryService], exports: [CloudinaryService] })
-export class CloudinaryModule {}
