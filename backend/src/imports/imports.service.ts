@@ -1,16 +1,14 @@
 import { InjectQueue } from '@nestjs/bullmq';
-import { Controller, Get, Inject, Injectable, Logger, Module, NotFoundException, Param, ParseUUIDPipe, UseGuards } from '@nestjs/common';
+import { Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import type { Queue } from 'bullmq';
 import { and, eq } from 'drizzle-orm';
-import { AuthModule } from '../auth/auth.module';
-import { Auth, MembersOnlyGuard, NotSuspendedGuard, VerifiedGuard } from '../auth/guards';
-import type { AccessClaims } from '../auth/tokens';
 import type { Db } from '../db/client';
 import { DB } from '../db/database.module';
 import { pdfImports } from '../db/schema';
-import { QUEUE, registerQueues, type OcrJob } from '../queues/queues';
+import { QUEUE, type OcrJob } from '../queues/queues';
 import { CloudinaryService } from '../uploads/cloudinary.service';
 import type { SuggestedFields } from './extract-fields';
+import { jobLog } from '../common/job-log';
 
 /** What the worker stores in `pdf_imports.suggestions`. */
 export type ImportSuggestions = {
@@ -37,6 +35,7 @@ export class ImportsService {
   async enqueue(importId: string): Promise<void> {
     await this.queue.add('read', { importId }, { jobId: ocrJobId(importId) });
     this.logger.log(`ocr job queued for import ${importId}`);
+    jobLog('ocr', `queued for import ${importId}`, 'queue');
   }
 
   async suggestedPhoto(userId: string, importId: string) {
@@ -70,23 +69,3 @@ export class ImportsService {
     };
   }
 }
-
-/** /api/me/imports/:id: poll the reading, then review. */
-@Controller('me/imports')
-@UseGuards(MembersOnlyGuard, VerifiedGuard, NotSuspendedGuard)
-export class ImportsController {
-  constructor(private readonly imports: ImportsService) {}
-
-  @Get(':id')
-  view(@Auth() auth: AccessClaims, @Param('id', new ParseUUIDPipe()) id: string) {
-    return this.imports.view(auth.sub, id);
-  }
-}
-
-@Module({
-  imports: [AuthModule, registerQueues('ocr')],
-  controllers: [ImportsController],
-  providers: [ImportsService],
-  exports: [ImportsService],
-})
-export class ImportsModule {}

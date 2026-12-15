@@ -4,10 +4,11 @@ import { ageOn, dhakaToday } from '../common/dhaka-time';
 import type { Db } from '../db/client';
 import { DB } from '../db/database.module';
 import { objective as objectiveEnum, profiles, type Objective, type Profile } from '../db/schema';
-import { RedisService } from '../redis/redis.module';
+import { RedisService } from '../redis/redis.service';
 import { ProfilesService } from '../profiles/profiles.service';
 import type { PhotoMode } from '../profiles/public-profile';
 import { decodeCursor, encodeCursor } from './cursor';
+import { viewerKey } from './keys';
 export { discoverKeys } from './keys';
 
 export type Near = 'district' | 'division' | 'university';
@@ -54,6 +55,7 @@ const inTab = (o: Objective) =>
 /** One thing a profile still needs before discover and best match open; `section` is its /me/edit anchor. */
 export type Missing = { field: 'gender' | 'interestedIn' | 'photo' | 'completion'; section: string; message: string };
 const FIRST_PAGE_TTL = 60;
+const VIEWER_TTL = 5 * 60;
 const NEAR_YOU_LIMIT = 10;
 
 
@@ -86,9 +88,24 @@ export class DiscoverService {
 
   /** My profile, if it may browse and shoot: the same bar as being listed (gender, wants, 60%). */
   async viewer(userId: string): Promise<Profile> {
-    const [me] = await this.db.select().from(profiles).where(eq(profiles.userId, userId));
-    if (!me) throw new NotFoundException('Profile not found.');
-    const hasPhoto = (await this.db.execute(sql`SELECT 1 FROM photos WHERE user_id = ${userId}::uuid AND position = 0`)).rows.length > 0;
+    // Cached (`viewer:{id}`): every discover page, shot and best-match call starts here. Any
+    // profile or photo change of mine drops it (ProfilesService.invalidate).
+    const cached = await this.redis.getOrSet(viewerKey(userId), VIEWER_TTL, async () => {
+      const [row] = await this.db.select().from(profiles).where(eq(profiles.userId, userId));
+      if (!row) return null;
+      const photo = (await this.db.execute(sql`SELECT 1 FROM photos WHERE user_id = ${userId}::uuid AND position = 0`)).rows.length > 0;
+      return { me: row, hasPhoto: photo };
+    });
+    if (!cached) throw new NotFoundException('Profile not found.');
+    const { hasPhoto } = cached;
+    // JSON turns timestamps into strings: bring them back to Dates.
+    const me: Profile = {
+      ...cached.me,
+      pausedAt: cached.me.pausedAt ? new Date(cached.me.pausedAt) : null,
+      hiddenAt: cached.me.hiddenAt ? new Date(cached.me.hiddenAt) : null,
+      createdAt: new Date(cached.me.createdAt),
+      updatedAt: new Date(cached.me.updatedAt),
+    };
     const missing: Missing[] = [];
     if (!me.gender) missing.push({ field: 'gender', section: 'identity', message: "You haven't picked your gender." });
     if (me.interestedIn.length === 0) missing.push({ field: 'interestedIn', section: 'wants', message: "You haven't chosen who you're interested in." });

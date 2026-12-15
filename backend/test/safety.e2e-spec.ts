@@ -9,8 +9,9 @@ import request from 'supertest';
 import { SessionsService } from '../src/auth/sessions.service';
 import { dhakaToday } from '../src/common/dhaka-time';
 import { CoreModule } from '../src/core.module';
-import { auditLogs, jobRuns, notifications, photos, profiles, uploads, users } from '../src/db/schema';
-import { SchedulerModule, SchedulerService } from '../src/scheduler/scheduler';
+import { auditLogs, jobRuns, notifications, photos, profiles, reports, uploads, users } from '../src/db/schema';
+import { SchedulerModule } from '../src/scheduler/scheduler.module';
+import { SchedulerService } from '../src/scheduler/scheduler.service';
 import { CloudinaryService } from '../src/uploads/cloudinary.service';
 import { bootApp, nextIp, resetDb, resetRedis, testDb } from './helpers';
 
@@ -223,6 +224,54 @@ describe('admin', () => {
     expect(await scheduler.runOnce('lift-suspensions', 'lift-suspensions:test', () => scheduler.liftSuspensions())).toBeNull();
     await view(viewer, bad).expect(200);
     expect(await db.select().from(auditLogs).where(eq(auditLogs.action, 'system.suspension_lifted'))).toHaveLength(1);
+  });
+
+  it('auto suspend: 5 reporters in a week suspend and log out; the lift notifies and opens Discover', async () => {
+    const bad = await man();
+    const reporters = [await make(), await make(), await make(), await make(), await make()];
+    await db.insert(reports).values(reporters.map((r) => ({ reporterId: r.id, reportedId: bad.id, reason: 'harassment' as const })));
+
+    expect(await scheduler.runOnce('auto-suspend', 'auto-suspend:test', () => scheduler.autoSuspend())).toEqual({ suspended: 1 });
+    expect(await scheduler.runOnce('auto-suspend', 'auto-suspend:test', () => scheduler.autoSuspend())).toBeNull();
+    const [u] = await db.select().from(users).where(eq(users.id, bad.id));
+    expect(u.status).toBe('suspended');
+    expect(u.suspendedUntil!.getTime()).toBeGreaterThan(Date.now() + 6 * 86_400_000);
+    await api().get('/api/me/profile').set('Cookie', bad.cookie).expect(401);
+    expect(await db.select().from(auditLogs).where(and(eq(auditLogs.action, 'system.auto_suspend'), eq(auditLogs.targetId, bad.id)))).toHaveLength(1);
+
+    // Withdrawal: the time is up, they're back with a notification that links to Discover…
+    await db.update(users).set({ suspendedUntil: new Date(Date.now() - 1000) }).where(eq(users.id, bad.id));
+    expect((await scheduler.liftSuspensions()).lifted).toBe(1);
+    const [note] = await db.select().from(notifications).where(and(eq(notifications.userId, bad.id), eq(notifications.type, 'system')));
+    expect(note.data).toEqual({ kind: 'suspension_lifted', link: '/discover' });
+    // …and the same (still open) reports don't suspend them again.
+    expect(await scheduler.autoSuspend()).toEqual({ suspended: 0 });
+  });
+
+  it('nudges: people away get one link per kind (Discover / Edit profile), once a week; the badge updates', async () => {
+    const away = new Date(Date.now() - 5 * 86_400_000);
+    const ready = await man();
+    const admired = await man();
+    const unfinished = await man({ completion: 30 });
+    await shoot(await make(), admired);
+    for (const p of [ready, admired, unfinished]) await db.update(users).set({ lastSeenAt: away, createdAt: away }).where(eq(users.id, p.id));
+    const t = await app.get(SessionsService).start({ id: ready.id, role: 'user' });
+    const cookie = `oy_at=${t.access}`;
+    // Cached at 0 first: the nudge must drop the cached badge.
+    expect((await api().get('/api/notifications/unread-count').set('Cookie', cookie).expect(200)).body).toEqual({ count: 0 });
+
+    const out = await scheduler.runOnce('nudges', 'nudges:test', () => scheduler.nudges());
+    expect(out).toEqual({ pending_admirers: 1, missing_partners: 1, complete_profile: 1 });
+    expect(await scheduler.nudges()).toEqual({ pending_admirers: 0, missing_partners: 0, complete_profile: 0 });
+
+    expect((await api().get('/api/notifications/unread-count').set('Cookie', cookie).expect(200)).body).toEqual({ count: 1 });
+    const [item] = (await api().get('/api/notifications').set('Cookie', cookie).expect(200)).body.items;
+    expect(item).toMatchObject({ type: 'system', data: { kind: 'missing_partners', link: '/discover' } });
+    expect(item.data.count).toBeGreaterThan(0);
+    const kinds = async (id: string) =>
+      (await db.select().from(notifications).where(and(eq(notifications.userId, id), eq(notifications.type, 'system')))).map((x) => x.data);
+    expect(await kinds(admired.id)).toEqual([{ kind: 'pending_admirers', link: '/discover', count: 1 }]);
+    expect(await kinds(unfinished.id)).toEqual([{ kind: 'complete_profile', link: '/me/edit', count: 30 }]);
   });
 
   it('soft delete hides and logs out; restore works within 30 days, not after', async () => {

@@ -11,12 +11,14 @@ import { interests, matches, photos, profiles, uploads, users } from '../src/db/
 import { profileCompletion } from '../src/profiles/completion';
 import { ProfilesService } from '../src/profiles/profiles.service';
 import { CloudinaryService, StoredImage } from '../src/uploads/cloudinary.service';
+import { PhotoIntakeService } from '../src/uploads/photo-intake.service';
 import { cookiesOf, FakeMail, bootApp, nextIp, resetDb, resetRedis, testDb } from './helpers';
 
 const { db, pool } = testDb();
 const mail = new FakeMail();
 let app: INestApplication;
 let cdn: CloudinaryService;
+let intake: PhotoIntakeService;
 const api = () => request(app.getHttpServer());
 const SECRET = () => process.env.CLOUDINARY_API_SECRET!;
 
@@ -52,16 +54,23 @@ const send = (u: Jar, method: 'post' | 'patch' | 'put' | 'delete', path: string,
 const cloudinarySig = (publicId: string, version: string) =>
   createHash('sha1').update(`public_id=${publicId}&version=${version}${SECRET()}`).digest('hex');
 
-/** Signs, "uploads" (Cloudinary faked) and confirms one photo. */
-async function fakePhoto(u: Jar, stored: Partial<StoredImage> = {}, expected = 200) {
+/**
+ * Signs, "uploads" (Cloudinary faked) and confirms one photo. Confirm queues a `photos` job (202);
+ * no worker runs in the tests, so the job's work runs here, then the status the page polls.
+ */
+async function fakePhoto(u: Jar, stored: Partial<StoredImage> = {}) {
   const signed = await send(u, 'post', '/uploads/sign', { kind: 'photo' }).expect(201);
-  jest.spyOn(cdn, 'resource').mockResolvedValueOnce({ bytes: 120_000, format: 'jpg', type: 'authenticated', ...stored });
   const version = '1765400000';
-  return send(u, 'post', '/uploads/confirm', {
+  const queued = await send(u, 'post', '/uploads/confirm', {
     publicId: signed.body.publicId,
     version,
     signature: cloudinarySig(signed.body.publicId, version),
-  }).expect(expected);
+  }).expect(202);
+  expect(queued.body).toEqual({ status: 'processing', uploadId: signed.body.uploadId });
+  expect((await get(u, `/uploads/${signed.body.uploadId}/status`).expect(200)).body.status).toBe('processing');
+  jest.spyOn(cdn, 'resource').mockResolvedValueOnce({ bytes: 120_000, format: 'jpg', type: 'authenticated', ...stored });
+  await intake.process(signed.body.uploadId);
+  return get(u, `/uploads/${signed.body.uploadId}/status`).expect(200);
 }
 
 beforeAll(async () => {
@@ -69,6 +78,7 @@ beforeAll(async () => {
   await resetRedis();
   app = await bootApp(mail);
   cdn = app.get(CloudinaryService);
+  intake = app.get(PhotoIntakeService);
 });
 afterEach(() => jest.restoreAllMocks());
 afterAll(async () => {
@@ -284,8 +294,8 @@ describe('photos: signed private uploads', () => {
   it('a 20 MB file is rejected and deleted from Cloudinary', async () => {
     const u = await verifiedUser();
     const destroy = jest.spyOn(cdn, 'destroy').mockResolvedValue(true);
-    const res = await fakePhoto(u, { bytes: 20 * 1024 * 1024 }, 422);
-    expect(res.body.code).toBe('too_big');
+    const res = await fakePhoto(u, { bytes: 20 * 1024 * 1024 });
+    expect(res.body).toMatchObject({ status: 'failed', code: 'too_big' });
     expect(destroy).toHaveBeenCalledTimes(1);
     const [row] = await db.select().from(uploads).where(eq(uploads.userId, u.id));
     expect(row.status).toBe('deleted');
@@ -294,7 +304,7 @@ describe('photos: signed private uploads', () => {
   it('a gif is rejected', async () => {
     const u = await verifiedUser();
     jest.spyOn(cdn, 'destroy').mockResolvedValue(true);
-    expect((await fakePhoto(u, { format: 'gif' }, 422)).body.code).toBe('bad_format');
+    expect((await fakePhoto(u, { format: 'gif' })).body).toMatchObject({ status: 'failed', code: 'bad_format' });
   });
 
   it('5 photos fill positions 0..4 and the ring; a 6th is refused at sign and at confirm', async () => {
@@ -304,6 +314,7 @@ describe('photos: signed private uploads', () => {
     const early = await send(u, 'post', '/uploads/sign', { kind: 'photo' }).expect(201);
     for (let i = 0; i < 5; i++) {
       const res = await fakePhoto(u);
+      expect(res.body.status).toBe('ready');
       expect(res.body.photo.position).toBe(i);
       expect(res.body.photo.thumb).toMatch(/\/image\/authenticated\/s--[\w-]{8}--\//);
     }
@@ -311,7 +322,6 @@ describe('photos: signed private uploads', () => {
     expect(me.body.completion.groups.find((g: { key: string }) => g.key === 'photos').score).toBe(25);
 
     expect((await send(u, 'post', '/uploads/sign', { kind: 'photo' }).expect(409)).body.code).toBe('photo_limit');
-    jest.spyOn(cdn, 'resource').mockResolvedValueOnce({ bytes: 1000, format: 'png', type: 'authenticated' });
     const late = await send(u, 'post', '/uploads/confirm', {
       publicId: early.body.publicId,
       version: '7',
@@ -319,6 +329,32 @@ describe('photos: signed private uploads', () => {
     }).expect(409);
     expect(late.body.code).toBe('photo_limit');
     expect(await db.$count(photos, eq(photos.userId, u.id))).toBe(5);
+  }, 120_000); // 5 × (sign, confirm, status, job, status) against the remote test database
+
+  it('several photos picked at once: each confirm queues a job; parallel jobs fill different slots; confirm again is safe', async () => {
+    const u = await verifiedUser();
+    const version = '1765400001';
+    const signed = await Promise.all([0, 1, 2].map(() => send(u, 'post', '/uploads/sign', { kind: 'photo' }).expect(201)));
+    for (const s of signed) {
+      const body = { publicId: s.body.publicId, version, signature: cloudinarySig(s.body.publicId, version) };
+      await send(u, 'post', '/uploads/confirm', body).expect(202);
+      await send(u, 'post', '/uploads/confirm', body).expect(202); // a retried confirm: still one job
+    }
+    jest.spyOn(cdn, 'resource').mockResolvedValue({ bytes: 90_000, format: 'webp', type: 'authenticated' });
+    expect(await Promise.all(signed.map((s) => intake.process(s.body.uploadId)))).toEqual(['ready', 'ready', 'ready']);
+    const positions = await db.select({ p: photos.position }).from(photos).where(eq(photos.userId, u.id));
+    expect(positions.map((r) => r.p).sort()).toEqual([0, 1, 2]);
+    // Done: a repeat job does nothing; confirm again answers 200 with the photo.
+    expect(await intake.process(signed[0].body.uploadId)).toBe('ready');
+    const again = await send(u, 'post', '/uploads/confirm', {
+      publicId: signed[0].body.publicId,
+      version,
+      signature: cloudinarySig(signed[0].body.publicId, version),
+    }).expect(200);
+    expect(again.body).toMatchObject({ status: 'ready', photo: { position: expect.any(Number) } });
+    expect(again.body.photos).toHaveLength(3);
+    // Someone else can't read my upload's status.
+    await get(await verifiedUser(), `/uploads/${signed[0].body.uploadId}/status`).expect(404);
   });
 
   it('reorder and delete keep positions 0..n-1; deleting the profile photo promotes the next', async () => {
@@ -380,11 +416,13 @@ describe('Cloudinary (live)', () => {
     forged.append('file', new Blob([PNG], { type: 'image/png' }), 'dot.png');
     expect((await fetch(signed.body.uploadUrl, { method: 'POST', body: forged })).status).toBe(401);
 
-    const confirmed = await send(owner, 'post', '/uploads/confirm', {
+    await send(owner, 'post', '/uploads/confirm', {
       publicId: uploaded.public_id,
       version: uploaded.version,
       signature: uploaded.signature,
-    }).expect(200);
+    }).expect(202);
+    expect(await intake.process(signed.body.uploadId)).toBe('ready'); // the worker's job, against real Cloudinary
+    const confirmed = await get(owner, `/uploads/${signed.body.uploadId}/status`).expect(200);
     const { thumb, full } = confirmed.body.photo as { thumb: string; full: string };
 
     expect(await status(thumb)).toBe(200);

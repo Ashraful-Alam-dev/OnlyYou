@@ -214,9 +214,11 @@ function ProfileMenu({ active }: { active: boolean }) {
 function NotificationBell({ unread, setUnread }: { unread: number; setUnread: (n: number) => void }) {
   const [items, setItems] = useState<AppNotification[] | null>(null);
   const [error, setError] = useState(false);
+  const [open, setOpen] = useState(false);
 
-  const onOpen = async (open: boolean) => {
-    if (!open) return;
+  const onOpen = async (next: boolean) => {
+    setOpen(next);
+    if (!next) return;
     setError(false);
     try {
       const page = await api<{ items: AppNotification[] }>("/notifications?limit=20");
@@ -231,7 +233,7 @@ function NotificationBell({ unread, setUnread }: { unread: number; setUnread: (n
   };
 
   return (
-    <Popover onOpenChange={onOpen}>
+    <Popover open={open} onOpenChange={onOpen}>
       <PopoverTrigger
         className={buttonVariants({ variant: "ghost", size: "icon", className: "relative" })}
         aria-label={unread ? `Notifications, ${unread} unread` : "Notifications"}
@@ -256,7 +258,7 @@ function NotificationBell({ unread, setUnread }: { unread: number; setUnread: (n
           {!error && items?.length === 0 && (
             <p className="p-6 text-center text-sm text-muted-foreground">No notifications yet.</p>
           )}
-          {items?.map((n) => <NotificationRow key={n.id} n={n} />)}
+          {items?.map((n) => <NotificationRow key={n.id} n={n} onNavigate={() => setOpen(false)} />)}
         </div>
       </PopoverContent>
     </Popover>
@@ -282,16 +284,67 @@ function Badge({ count }: { count: number }) {
   );
 }
 
-function NotificationRow({ n }: { n: AppNotification }) {
+/** Only links inside the app: "/discover" yes, "//evil.com" or "https://…" no. */
+function internalLink(v: unknown): string | null {
+  return typeof v === "string" && v.startsWith("/") && !v.startsWith("//") ? v : null;
+}
+
+const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
+
+/** What a notification says and where a click on it goes. */
+function describe(n: AppNotification): { text: string; href: string | null; emoji: string } {
   const who = n.actor?.name.split(" ")[0] ?? "Someone";
-  const text =
-    n.type === "match"
-      ? `You and ${who} matched.`
-      : n.type === "interest"
-        ? `${who} shot their shot at you.`
-        : n.type === "ocr_done"
-          ? "Your CV is ready to review."
-          : "New notification.";
+  const d = n.data ?? {};
+  const count = typeof d.count === "number" ? d.count : 0;
+  const link = internalLink(d.link);
+  switch (n.type) {
+    case "match": {
+      // A match opens its chat.
+      const matchId = typeof d.matchId === "string" ? d.matchId : null;
+      return { text: `You and ${who} matched.`, href: matchId ? `/chats/${matchId}` : n.actor ? `/u/${n.actor.id}` : null, emoji: "💞" };
+    }
+    case "interest":
+      return { text: `${who} shot their shot at you.`, href: n.actor ? `/u/${n.actor.id}` : "/discover", emoji: "💌" };
+    case "ocr_done":
+      return { text: "Your CV is ready to review.", href: "/me/edit", emoji: "📄" };
+    case "system":
+      switch (d.kind) {
+        case "missing_partners":
+          return {
+            text:
+              count > 0
+                ? `You're missing some cool partners: ${count} new ${plural(count, "person", "people")} joined since your last visit. Let's visit!`
+                : "You're missing some cool partners. Let's visit Discover!",
+            href: link ?? "/discover",
+            emoji: "✨",
+          };
+        case "pending_admirers":
+          return {
+            text: `${count || "Someone"} ${plural(count, "person is", "people are")} waiting for your answer. Go see who shot their shot!`,
+            href: link ?? "/discover",
+            emoji: "💘",
+          };
+        case "complete_profile":
+          return {
+            text: `Your profile is ${count}% done. Finish it to show up on Discover.`,
+            href: link ?? "/me/edit",
+            emoji: "📝",
+          };
+        case "suspension_lifted":
+          return { text: "Welcome back! Your suspension has ended. Let's see who's new.", href: link ?? "/discover", emoji: "👋" };
+        case "warning":
+          return { text: `A moderator warned you${typeof d.note === "string" && d.note ? `: ${d.note}` : "."}`, href: link, emoji: "⚠️" };
+        case "auto_hide":
+          return { text: `${who} was hidden after several reports.`, href: link ?? "/admin/reports", emoji: "🚩" };
+      }
+      return { text: "New notification.", href: link, emoji: "🔔" };
+    default:
+      return { text: "New notification.", href: link ?? (n.actor ? `/u/${n.actor.id}` : null), emoji: "🔔" };
+  }
+}
+
+function NotificationRow({ n, onNavigate }: { n: AppNotification; onNavigate: () => void }) {
+  const { text, href, emoji } = describe(n);
   const body = (
     <div className={cn("flex items-center gap-3 px-3 py-2.5 text-sm hover:bg-muted", !n.read && "bg-rose-50/60 dark:bg-rose-950/20")}>
       {n.actor?.photo ? (
@@ -304,19 +357,22 @@ function NotificationRow({ n }: { n: AppNotification }) {
           className={cn("size-9 rounded-full object-cover", n.actor.photoMode === "blurred" && "blur-[3px]")}
         />
       ) : (
-        <span className="flex size-9 items-center justify-center rounded-full bg-muted">💌</span>
+        <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-muted">{emoji}</span>
       )}
       <div className="min-w-0 flex-1">
         <p className="leading-snug">{text}</p>
         <p className="text-xs text-muted-foreground">{timeAgo(n.createdAt)}</p>
       </div>
-      {!n.read && <span className="size-2 rounded-full bg-rose-500" aria-label="unread" />}
+      {!n.read && <span className="size-2 shrink-0 rounded-full bg-rose-500" aria-label="unread" />}
     </div>
   );
-  // A match opens its chat; anything else about a person opens their profile.
-  const matchId = n.type === "match" && typeof n.data?.matchId === "string" ? n.data.matchId : null;
-  if (matchId) return <Link href={`/chats/${matchId}`}>{body}</Link>;
-  return n.actor ? <Link href={`/u/${n.actor.id}`}>{body}</Link> : body;
+  return href ? (
+    <Link href={href} onClick={onNavigate}>
+      {body}
+    </Link>
+  ) : (
+    body
+  );
 }
 
 function timeAgo(iso: string): string {

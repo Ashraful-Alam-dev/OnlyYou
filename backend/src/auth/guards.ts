@@ -17,7 +17,7 @@ import type { Request } from 'express';
 import type { Db } from '../db/client';
 import { DB } from '../db/database.module';
 import { User, users } from '../db/schema';
-import { RedisService } from '../redis/redis.module';
+import { RedisService, redisLog } from '../redis/redis.service';
 import { readAccessCookie } from './cookies';
 import { AccessClaims, Role, verifyAccessToken } from './tokens';
 
@@ -67,6 +67,7 @@ export class AuthGuard implements CanActivate {
     let revoked: number;
     try {
       revoked = await (await this.redis.ready()).exists(revokedSidKey(claims.sid));
+      redisLog('EXISTS', `${revokedSidKey(claims.sid)} -> ${revoked ? 'revoked' : 'ok'}`);
     } catch (err) {
       this.logger.warn(`session check unavailable: ${(err as Error).message}`);
       throw new ServiceUnavailableException('OnlyYou is a little busy right now. Please try again in a moment.');

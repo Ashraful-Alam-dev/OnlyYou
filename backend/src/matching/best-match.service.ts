@@ -1,19 +1,14 @@
-import { Body, Controller, HttpCode, Inject, Injectable, Logger, Module, Post, UseGuards } from '@nestjs/common';
-import { IsBoolean, IsOptional } from 'class-validator';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import { eq, sql } from 'drizzle-orm';
-import { AuthModule } from '../auth/auth.module';
-import { Auth, MembersOnlyGuard, NotSuspendedGuard, VerifiedGuard } from '../auth/guards';
-import type { AccessClaims } from '../auth/tokens';
-import { RateLimitService } from '../common/rate-limit';
+import { RateLimitService } from '../common/rate-limit.service';
 import type { Division } from '../common/bangladesh';
 import { ageOn, dhakaToday } from '../common/dhaka-time';
 import type { Db } from '../db/client';
 import { DB } from '../db/database.module';
 import { profileEmbeddings, type Objective, type Profile } from '../db/schema';
-import { DiscoverModule } from '../discover/discover.module';
 import { DiscoverService, listableFor, type Card, type Row } from '../discover/discover.service';
 import { bestMatchKey } from '../discover/keys';
-import { RedisService } from '../redis/redis.module';
+import { RedisService } from '../redis/redis.service';
 import { profileToText } from './profile-text';
 import { compatPercent, matchScore, reasons, verdict, type Side } from './score';
 
@@ -181,28 +176,3 @@ function rowSide(r: MatchRow, today: string): Side {
 
 /** pg returns float8 as a number, but be safe with strings. */
 const num = (x: number | string | null) => (x === null ? null : Number(x));
-
-class BestMatchDto {
-  /** true = skip the cache (counts as a fresh search) */
-  @IsOptional() @IsBoolean() refresh?: boolean;
-}
-
-/** /api/match/best */
-@Controller('match')
-@UseGuards(MembersOnlyGuard, VerifiedGuard, NotSuspendedGuard)
-export class BestMatchController {
-  constructor(private readonly best: BestMatchService) {}
-
-  @Post('best')
-  @HttpCode(200)
-  find(@Auth() auth: AccessClaims, @Body() dto: BestMatchDto) {
-    return this.best.find(auth.sub, dto.refresh === true);
-  }
-}
-
-@Module({
-  imports: [AuthModule, DiscoverModule],
-  controllers: [BestMatchController],
-  providers: [BestMatchService],
-})
-export class MatchingModule {}

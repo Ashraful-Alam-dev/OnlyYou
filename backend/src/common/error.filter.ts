@@ -7,8 +7,8 @@ import {
   Logger,
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
-import type { AuditService } from '../audit/audit.module';
-import { TooManyRequestsException } from './rate-limit';
+import type { AuditService } from '../audit/audit.service';
+import { TooManyRequestsException } from './rate-limit.service';
 
 /** Failures worth an audit row: server errors, refusals and rate limits (D-031). */
 const AUDITED = (status: number) => status >= 500 || status === 403 || status === 429;

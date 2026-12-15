@@ -15,9 +15,10 @@ import { signAccessToken } from '../src/auth/tokens';
 import { dhakaToday } from '../src/common/dhaka-time';
 import { blocks, photos, profileEmbeddings, profiles, uploads, users } from '../src/db/schema';
 import { Embedder } from '../src/matching/embedder';
-import { EmbeddingsProcessor, EmbeddingsReconciler } from '../src/matching/embeddings.processor';
+import { EmbeddingsProcessor } from '../src/matching/embeddings.processor';
+import { EmbeddingsReconciler } from '../src/matching/embeddings-reconciler.service';
 import type { EmbedJob } from '../src/queues/queues';
-import { RedisService } from '../src/redis/redis.module';
+import { RedisService } from '../src/redis/redis.service';
 import { bootApp, resetDb, resetRedis, testDb } from './helpers';
 
 const { db, pool } = testDb();

@@ -1,16 +1,15 @@
-import { InjectQueue, OnWorkerEvent, Processor, WorkerHost } from '@nestjs/bullmq';
-import { Inject, Injectable, Logger, Module, OnApplicationBootstrap } from '@nestjs/common';
-import { Cron } from '@nestjs/schedule';
-import { Job, Queue } from 'bullmq';
-import { eq, sql } from 'drizzle-orm';
+import { OnWorkerEvent, Processor, WorkerHost } from '@nestjs/bullmq';
+import { Inject, Logger } from '@nestjs/common';
+import { jobLog } from '../common/job-log';
+import { Job } from 'bullmq';
+import { eq } from 'drizzle-orm';
 import type { Db } from '../db/client';
 import { DB } from '../db/database.module';
 import { profileEmbeddings, profiles, universities, users } from '../db/schema';
 import { bestMatchKey } from '../discover/keys';
-import { QUEUE, registerQueues, type EmbedJob } from '../queues/queues';
-import { RedisService } from '../redis/redis.module';
+import { QUEUE, type EmbedJob } from '../queues/queues';
+import { RedisService } from '../redis/redis.service';
 import { Embedder } from './embedder';
-import { embedDedupeId } from './embeddings.queue';
 import { profileToText, sourceHash } from './profile-text';
 
 /** pgvector's text form: '[0.1,0.2,…]'. */
@@ -35,13 +34,17 @@ export class EmbeddingsProcessor extends WorkerHost {
   /** Returns what happened, for the tests and the log. */
   async process(job: Job<EmbedJob>): Promise<'embedded' | 'unchanged' | 'gone'> {
     const { userId } = job.data;
+    jobLog('embeddings', `job ${job.id} start: user ${userId} (try ${job.attemptsMade + 1})`, 'worker');
     const [row] = await this.db
       .select({ p: profiles, uni: universities.name, deletedAt: users.deletedAt })
       .from(profiles)
       .innerJoin(users, eq(users.id, profiles.userId))
       .leftJoin(universities, eq(universities.slug, profiles.universitySlug))
       .where(eq(profiles.userId, userId));
-    if (!row || row.deletedAt) return 'gone';
+    if (!row || row.deletedAt) {
+      jobLog('embeddings', `job ${job.id} skip: user ${userId} gone`, 'worker');
+      return 'gone';
+    }
 
     const texts = profileToText({ ...row.p, university: row.uni });
     const hash = sourceHash(this.embedder.model, texts);
@@ -52,6 +55,7 @@ export class EmbeddingsProcessor extends WorkerHost {
     if (current?.hash === hash) {
       // Nothing that goes into the vectors changed (a photo, a setting): mark it fresh for the reconciler.
       await this.db.update(profileEmbeddings).set({ updatedAt: new Date() }).where(eq(profileEmbeddings.userId, userId));
+      jobLog('embeddings', `job ${job.id} done: user ${userId} unchanged`, 'worker');
       return 'unchanged';
     }
 
@@ -64,57 +68,13 @@ export class EmbeddingsProcessor extends WorkerHost {
       .onConflictDoUpdate({ target: profileEmbeddings.userId, set: values });
     await this.redis.invalidate(bestMatchKey(userId));
     this.logger.log(`embedded ${userId} in ${Date.now() - started} ms`);
+    jobLog('embeddings', `job ${job.id} done: user ${userId} embedded in ${Date.now() - started} ms`, 'worker');
     return 'embedded';
   }
 
   @OnWorkerEvent('failed')
   onFailed(job: Job<EmbedJob> | undefined, err: Error) {
     if (job) this.logger.warn(`embed ${job.data.userId} try ${job.attemptsMade} failed: ${err.message}`);
+    if (job) jobLog('embeddings', `job ${job.id} FAILED try ${job.attemptsMade}: ${err.message}`, 'worker');
   }
 }
-
-/**
- * Safety net: profiles with no embedding, an embedding older than the profile, or one from
- * another model are queued again (lost job, worker down, model switch). Same dedupe id as the
- * api, so a job that is already waiting is not doubled.
- */
-@Injectable()
-export class EmbeddingsReconciler implements OnApplicationBootstrap {
-  private readonly logger = new Logger('EmbeddingsReconciler');
-
-  constructor(
-    @Inject(DB) private readonly db: Db,
-    @InjectQueue(QUEUE.embeddings) private readonly queue: Queue<EmbedJob>,
-    private readonly embedder: Embedder,
-  ) {}
-
-  onApplicationBootstrap() {
-    this.run().catch((err: Error) => this.logger.warn(`start-up reconcile failed: ${err.message}`));
-  }
-
-  @Cron('30 */5 * * * *', { name: 'embeddings-reconcile', timeZone: 'Asia/Dhaka' })
-  async run(): Promise<number> {
-    // A minute of grace: the api's own debounced job (30 s) gets to run first.
-    const stale = await this.db.execute<{ user_id: string }>(sql`
-      SELECT p.user_id
-      FROM profiles p
-      JOIN users u ON u.id = p.user_id AND u.deleted_at IS NULL
-      LEFT JOIN profile_embeddings e ON e.user_id = p.user_id
-      WHERE (e.user_id IS NULL OR e.updated_at < p.updated_at OR e.model <> ${this.embedder.model})
-        AND p.updated_at < now() - interval '1 minute'
-      ORDER BY p.updated_at
-      LIMIT 500
-    `);
-    for (const { user_id } of stale.rows) {
-      await this.queue.add('embed', { userId: user_id }, { deduplication: { id: embedDedupeId(user_id) } });
-    }
-    if (stale.rows.length) this.logger.log(`${stale.rows.length} profiles queued for embedding`);
-    return stale.rows.length;
-  }
-}
-
-@Module({
-  imports: [registerQueues('embeddings')],
-  providers: [Embedder, EmbeddingsProcessor, EmbeddingsReconciler],
-})
-export class EmbeddingsWorkerModule {}

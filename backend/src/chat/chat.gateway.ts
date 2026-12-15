@@ -11,7 +11,7 @@ import {
 import { eq, sql } from 'drizzle-orm';
 import type { Server, Socket } from 'socket.io';
 import { isSuspended, Public } from '../auth/guards';
-import { RateLimitService, TooManyRequestsException } from '../common/rate-limit';
+import { RateLimitService, TooManyRequestsException } from '../common/rate-limit.service';
 import type { Db } from '../db/client';
 import { DB } from '../db/database.module';
 import { users } from '../db/schema';

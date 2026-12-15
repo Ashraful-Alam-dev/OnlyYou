@@ -1,21 +1,40 @@
-import { Inject, Injectable, Logger, Module } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { eq, sql } from 'drizzle-orm';
-import { AuditModule, AuditService } from '../audit/audit.module';
+import { AuditService } from '../audit/audit.service';
+import { SessionsService } from '../auth/sessions.service';
 import { dhakaToday } from '../common/dhaka-time';
+import { jobLog } from '../common/job-log';
 import type { Db } from '../db/client';
 import { DB } from '../db/database.module';
 import { jobRuns } from '../db/schema';
-import { bestMatchKey, discoverKeys } from '../discover/keys';
-import { profileKey } from '../profiles/profiles.service';
-import { RedisService } from '../redis/redis.module';
-import { CloudinaryModule, CloudinaryService } from '../uploads/cloudinary.service';
+import { ADMIN_STATS_KEY, ADMIN_VERSION, unreadKey, userCacheKeys } from '../discover/keys';
+import { MIN_COMPLETION } from '../discover/discover.service';
+import { RedisService } from '../redis/redis.service';
+import { CloudinaryService } from '../uploads/cloudinary.service';
 
 const TZ = 'Asia/Dhaka';
 /** Soft-deleted accounts are anonymised after this many days (D-014). */
 export const HARD_DELETE_DAYS = 30;
 /** Pending uploads nobody confirmed are removed after this long. */
 export const ORPHAN_UPLOAD_HOURS = 24;
+/** Auto suspend: this many different people with open reports on someone in the window… */
+export const AUTO_SUSPEND_REPORTERS = 5;
+export const AUTO_SUSPEND_WINDOW_DAYS = 7;
+/** …suspends them for this long, until an admin reviews it (the lift job ends it otherwise). */
+export const AUTO_SUSPEND_DAYS = 7;
+/** Nudges go to people away this long, at most once per kind per NUDGE_EVERY_DAYS. */
+export const NUDGE_AWAY_DAYS = 3;
+export const NUDGE_EVERY_DAYS = 7;
+const NUDGE_BATCH = 500;
+
+/** Kinds of `system` notifications the scheduler writes; `link` is where a click goes. */
+export const NUDGES = {
+  missing_partners: '/discover',
+  pending_admirers: '/discover',
+  complete_profile: '/me/edit',
+} as const;
+
 
 /** "2026-12-11T14" in Dhaka time: one key per hour. */
 const dhakaHour = (d = new Date()) => new Date(d.getTime() + 6 * 3_600_000).toISOString().slice(0, 13);
@@ -36,10 +55,12 @@ export class SchedulerService {
     private readonly audit: AuditService,
     private readonly redis: RedisService,
     private readonly cloudinary: CloudinaryService,
+    private readonly sessions: SessionsService,
   ) {}
 
   /** Runs `work` once per `runKey`. Returns null when another run already took (or did) it. */
   async runOnce<T>(job: string, runKey: string, work: () => Promise<T>): Promise<T | null> {
+    jobLog(job, `tick ${runKey}`);
     const claimed = await this.db
       .insert(jobRuns)
       .values({ job, runKey })
@@ -49,9 +70,15 @@ export class SchedulerService {
         setWhere: sql`${jobRuns.status} = 'failed'`,
       })
       .returning({ id: jobRuns.id });
-    if (!claimed.length) return null;
+    if (!claimed.length) {
+      jobLog(job, `skip ${runKey} (already done or running elsewhere)`);
+      return null;
+    }
+    const started = Date.now();
+    jobLog(job, `start ${runKey}`);
     try {
       const out = await work();
+      jobLog(job, `done ${runKey} in ${Date.now() - started} ms ${JSON.stringify(out)}`);
       await this.db.update(jobRuns).set({ status: 'done', finishedAt: new Date() }).where(eq(jobRuns.id, claimed[0].id));
       this.logger.log(`${runKey} done ${JSON.stringify(out)}`);
       return out;
@@ -59,6 +86,7 @@ export class SchedulerService {
       const message = err instanceof Error ? err.message : String(err);
       await this.db.update(jobRuns).set({ status: 'failed', error: message.slice(0, 2000), finishedAt: new Date() }).where(eq(jobRuns.id, claimed[0].id));
       this.logger.error(`${runKey} failed: ${message}`);
+      jobLog(job, `FAILED ${runKey}: ${message}`);
       return null;
     }
   }
@@ -70,7 +98,10 @@ export class SchedulerService {
     return this.runOnce('lift-suspensions', `lift-suspensions:${dhakaTenMinutes()}`, () => this.liftSuspensions());
   }
 
-  /** Timed suspensions that ended become active again (the guards already treat them as active). */
+  /**
+   * Suspension withdrawal: timed suspensions that ended become active again (the guards already
+   * treat them as active) and the person gets a "welcome back" notification that opens Discover.
+   */
   async liftSuspensions() {
     const lifted = await this.db.transaction(async (tx) => {
       const rows = (
@@ -81,11 +112,142 @@ export class SchedulerService {
       ).rows;
       for (const r of rows) {
         await this.audit.log({ actorRole: 'system', action: 'system.suspension_lifted', targetType: 'user', targetId: r.id, data: {} }, tx);
+        await tx.execute(sql`
+          INSERT INTO notifications (user_id, type, data)
+          VALUES (${r.id}::uuid, 'system', ${JSON.stringify({ kind: 'suspension_lifted', link: '/discover' })}::jsonb)`);
       }
       return rows.map((r) => r.id);
     });
+    for (const id of lifted) jobLog('lift-suspensions', `lifted ${id}`);
     await this.dropCaches(lifted);
+    if (lifted.length) await this.adminChanged();
     return { lifted: lifted.length };
+  }
+
+  @Cron('0 20 * * * *', { name: 'auto-suspend', timeZone: TZ })
+  cronAutoSuspend() {
+    return this.runOnce('auto-suspend', `auto-suspend:${dhakaHour()}`, () => this.autoSuspend());
+  }
+
+  /**
+   * Auto suspend: someone with open reports from AUTO_SUSPEND_REPORTERS different people in the
+   * last AUTO_SUSPEND_WINDOW_DAYS is suspended for AUTO_SUSPEND_DAYS, every session ends, and an
+   * admin reviews the reports (lifting it early, or making it longer). Auto-hide (3 reports in a
+   * day) already took them off lists; this also stops them chatting. A person this job already
+   * suspended inside the window is not suspended again for the same reports.
+   */
+  async autoSuspend() {
+    const { suspended, families } = await this.db.transaction(async (tx) => {
+      const rows = (
+        await tx.execute<{ id: string; n: string }>(sql`
+          WITH flagged AS (
+            SELECT r.reported_id AS id, count(DISTINCT r.reporter_id) AS n
+            FROM reports r JOIN users u ON u.id = r.reported_id
+            WHERE r.status = 'open' AND r.created_at > now() - make_interval(days => ${AUTO_SUSPEND_WINDOW_DAYS})
+              AND u.role = 'user' AND u.status = 'active' AND u.deleted_at IS NULL
+              AND NOT EXISTS (
+                SELECT 1 FROM audit_logs a
+                WHERE a.action = 'system.auto_suspend' AND a.target_id = u.id::text
+                  AND a.created_at > now() - make_interval(days => ${AUTO_SUSPEND_WINDOW_DAYS}))
+            GROUP BY 1 HAVING count(DISTINCT r.reporter_id) >= ${AUTO_SUSPEND_REPORTERS}
+            LIMIT 200
+          )
+          UPDATE users u SET status = 'suspended',
+            suspended_until = now() + make_interval(days => ${AUTO_SUSPEND_DAYS}),
+            suspend_reason = 'reported by ' || f.n || ' people, waiting for an admin to review it'
+          FROM flagged f WHERE u.id = f.id AND u.status = 'active'
+          RETURNING u.id, f.n`)
+      ).rows;
+      const fam: string[] = [];
+      for (const r of rows) {
+        fam.push(...(await this.sessions.revokeAll(r.id, tx)));
+        await this.audit.log(
+          { actorRole: 'system', action: 'system.auto_suspend', targetType: 'user', targetId: r.id, data: { reporters: Number(r.n), days: AUTO_SUSPEND_DAYS } },
+          tx,
+        );
+      }
+      return { suspended: rows, families: fam };
+    });
+    // After the commit: their access tokens stop working now, not when they expire.
+    await this.sessions.denyAccess(families);
+    for (const r of suspended) jobLog('auto-suspend', `suspended ${r.id} (${r.n} reporters) for ${AUTO_SUSPEND_DAYS} days`);
+    await this.dropCaches(suspended.map((r) => r.id));
+    if (suspended.length) await this.adminChanged();
+    return { suspended: suspended.length };
+  }
+
+  @Cron('0 0 19 * * *', { name: 'nudges', timeZone: TZ })
+  cronNudges() {
+    return this.runOnce('nudges', `nudges:${dhakaToday()}`, () => this.nudges());
+  }
+
+  /**
+   * Evening nudges for people who have been away NUDGE_AWAY_DAYS (system notifications whose
+   * `link` the bell opens; at most one per kind per NUDGE_EVERY_DAYS):
+   *  - pending_admirers: someone shot their shot and they haven't answered → Discover
+   *  - missing_partners: a ready profile, new people joined since their last visit → Discover
+   *  - complete_profile: not on the lists yet (under MIN_COMPLETION %) → Edit profile
+   */
+  async nudges() {
+    const away = sql`u.role = 'user' AND u.status = 'active' AND u.deleted_at IS NULL AND u.email_verified_at IS NOT NULL
+      AND p.paused_at IS NULL AND p.hidden_at IS NULL
+      AND coalesce(u.last_seen_at, u.created_at) < now() - make_interval(days => ${NUDGE_AWAY_DAYS})`;
+    const notNudged = (kind: keyof typeof NUDGES) => sql`NOT EXISTS (
+      SELECT 1 FROM notifications n
+      WHERE n.user_id = u.id AND n.type = 'system' AND n.data->>'kind' = ${kind}
+        AND n.created_at > now() - make_interval(days => ${NUDGE_EVERY_DAYS}))`;
+    const send = async (kind: keyof typeof NUDGES, rows: { id: string; n?: string | number }[]) => {
+      if (!rows.length) return 0;
+      await this.db.execute(sql`
+        INSERT INTO notifications (user_id, type, data)
+        SELECT x.id::uuid, 'system', jsonb_build_object('kind', ${kind}::text, 'link', ${NUDGES[kind]}::text, 'count', x.n)
+        FROM jsonb_to_recordset(${JSON.stringify(rows.map((r) => ({ id: r.id, n: Number(r.n ?? 0) })))}::jsonb) AS x(id text, n int)`);
+      await this.redis.invalidate(...rows.map((r) => unreadKey(r.id)));
+      jobLog('nudges', `${kind}: ${rows.length} user(s) -> ${NUDGES[kind]}`);
+      return rows.length;
+    };
+
+    const admirers = (
+      await this.db.execute<{ id: string; n: string }>(sql`
+        SELECT u.id, count(*) AS n
+        FROM users u JOIN profiles p ON p.user_id = u.id
+        JOIN interests i ON i.to_id = u.id
+        JOIN users su ON su.id = i.from_id AND su.status = 'active' AND su.deleted_at IS NULL
+        WHERE ${away} AND ${notNudged('pending_admirers')}
+          AND NOT EXISTS (SELECT 1 FROM interests back WHERE back.from_id = u.id AND back.to_id = i.from_id)
+          AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = u.id AND b.blocked_id = i.from_id) OR (b.blocker_id = i.from_id AND b.blocked_id = u.id))
+        GROUP BY u.id LIMIT ${NUDGE_BATCH}`)
+    ).rows;
+    const pending = await send('pending_admirers', admirers);
+
+    // One nudge per evening at most: people told about admirers don't also get this one.
+    const told = admirers.map((a) => a.id);
+    const partners = (
+      await this.db.execute<{ id: string; n: string }>(sql`
+        SELECT u.id,
+          (SELECT count(*) FROM profiles q JOIN users qu ON qu.id = q.user_id
+           WHERE qu.created_at > coalesce(u.last_seen_at, u.created_at) AND qu.id <> u.id
+             AND qu.role = 'user' AND qu.status = 'active' AND qu.deleted_at IS NULL AND qu.email_verified_at IS NOT NULL
+             AND q.completion >= ${MIN_COMPLETION} AND q.paused_at IS NULL AND q.hidden_at IS NULL
+             AND q.gender = ANY(p.interested_in)) AS n
+        FROM users u JOIN profiles p ON p.user_id = u.id
+        WHERE ${away} AND ${notNudged('missing_partners')} AND p.completion >= ${MIN_COMPLETION}
+          AND cardinality(p.interested_in) > 0
+          AND NOT (u.id::text = ANY(${told}::text[]))
+        LIMIT ${NUDGE_BATCH}`)
+    ).rows;
+    const missing = await send('missing_partners', partners);
+
+    const unfinished = (
+      await this.db.execute<{ id: string; n: number }>(sql`
+        SELECT u.id, p.completion AS n
+        FROM users u JOIN profiles p ON p.user_id = u.id
+        WHERE ${away} AND ${notNudged('complete_profile')} AND p.completion < ${MIN_COMPLETION}
+        LIMIT ${NUDGE_BATCH}`)
+    ).rows;
+    const complete = await send('complete_profile', unfinished);
+
+    return { pending_admirers: pending, missing_partners: missing, complete_profile: complete };
   }
 
   @Cron('0 15 * * * *', { name: 'cleanup-orphan-uploads', timeZone: TZ })
@@ -132,7 +294,7 @@ export class SchedulerService {
       ON CONFLICT (day) DO UPDATE SET users = excluded.users, verified = excluded.verified, by_gender = excluded.by_gender,
         by_department = excluded.by_department, by_objective = excluded.by_objective, matches = excluded.matches,
         reports = excluded.reports, updated_at = now()`);
-    await this.redis.invalidate('admin:stats');
+    await this.redis.invalidate(ADMIN_STATS_KEY);
     return { day };
   }
 
@@ -198,14 +360,12 @@ export class SchedulerService {
   }
 
   private async dropCaches(ids: string[]) {
-    if (ids.length) await this.redis.invalidate(...ids.flatMap((id) => [profileKey(id), bestMatchKey(id), ...discoverKeys(id)]));
+    if (ids.length) await this.redis.invalidate(...ids.flatMap(userCacheKeys));
+  }
+
+  /** The admin dashboard numbers and lists show a scheduler change at once. */
+  private async adminChanged() {
+    await this.redis.invalidate(ADMIN_STATS_KEY);
+    await this.redis.bump(ADMIN_VERSION);
   }
 }
-
-@Module({
-  imports: [AuditModule, CloudinaryModule],
-  providers: [SchedulerService],
-  exports: [SchedulerService],
-})
-export class SchedulerModule {}
-

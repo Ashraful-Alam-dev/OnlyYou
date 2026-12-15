@@ -1,6 +1,6 @@
 import { Body, Controller, Get, HttpCode, Post, Req, Res, UnauthorizedException, UseGuards } from '@nestjs/common';
 import type { Request, Response } from 'express';
-import { RateLimitService } from '../common/rate-limit';
+import { RateLimitService } from '../common/rate-limit.service';
 import { requestMeta } from '../common/request-meta';
 import { AuthService } from './auth.service';
 import { clearSessionCookies, readRefreshCookie, setSessionCookies } from './cookies';

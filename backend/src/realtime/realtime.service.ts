@@ -1,4 +1,4 @@
-import { Global, Injectable, Logger, Module } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import type { Server } from 'socket.io';
 
 /** Socket.IO rooms (system_design §4.7). With the Redis adapter they span every api instance. */
@@ -55,7 +55,3 @@ export class RealtimeService {
     this.server?.in(userIds.map(rooms.user)).socketsJoin(rooms.match(matchId));
   }
 }
-
-@Global()
-@Module({ providers: [RealtimeService], exports: [RealtimeService] })
-export class RealtimeModule {}

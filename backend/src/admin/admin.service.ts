@@ -1,13 +1,14 @@
 import { Inject, Injectable, Logger, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import { and, eq, sql, SQL } from 'drizzle-orm';
-import { AuditService } from '../audit/audit.module';
+import { AuditService } from '../audit/audit.service';
 import { SessionsService } from '../auth/sessions.service';
 import { DIVISIONS, isDistrictOf, type Division } from '../common/bangladesh';
 import type { Db } from '../db/client';
 import { DB } from '../db/database.module';
 import { notifications, profiles, reports, universities, universityRequests, users } from '../db/schema';
 import { ProfilesService } from '../profiles/profiles.service';
-import { RedisService } from '../redis/redis.module';
+import { ADMIN_STATS_KEY, ADMIN_VERSION, unreadKey } from '../discover/keys';
+import { RedisService } from '../redis/redis.service';
 
 export type Actor = { id: string; ip: string; userAgent: string | null };
 export type PageQuery = { page?: number; pageSize?: number; sort?: string; order?: 'asc' | 'desc' };
@@ -16,6 +17,8 @@ type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
 /** Soft-deleted users can come back for this long (D-014). */
 export const RESTORE_DAYS = 30;
 const STATS_TTL = 5 * 60;
+/** Admin lists (users, reports, university requests): versioned, so an admin action shows at once. */
+const LIST_TTL = 60;
 
 /**
  * Admin API (C4 part B). Every change and its audit row commit in one transaction (D-015).
@@ -36,7 +39,7 @@ export class AdminService {
   // ---------- dashboard ----------
 
   stats() {
-    return this.redis.getOrSet('admin:stats', STATS_TTL, async () => {
+    return this.redis.getOrSet(ADMIN_STATS_KEY, STATS_TTL, async () => {
       const one = async <T>(q: SQL) => (await this.db.execute<T & Record<string, unknown>>(q)).rows;
       const [totals] = await one<Record<string, string>>(sql`
         SELECT
@@ -97,9 +100,28 @@ export class AdminService {
     });
   }
 
+  /**
+   * Cache-aside for a paged admin list: the key holds the list name, the current admin version
+   * and the query, so a bump (any admin action, new report or request) makes every page stale.
+   */
+  private async cachedList<T>(name: string, q: object, load: () => Promise<T>): Promise<T> {
+    const v = await this.redis.version(ADMIN_VERSION);
+    return this.redis.getOrSet(`admin:${name}:v${v}:${JSON.stringify(q)}`, LIST_TTL, load);
+  }
+
+  /** After any admin change: the dashboard numbers and every cached list are dropped. */
+  private async changed() {
+    await this.redis.invalidate(ADMIN_STATS_KEY);
+    await this.redis.bump(ADMIN_VERSION);
+  }
+
   // ---------- users ----------
 
-  async users(q: PageQuery & { q?: string; status?: string }) {
+  users(q: PageQuery & { q?: string; status?: string }) {
+    return this.cachedList('users', q, () => this.loadUsers(q));
+  }
+
+  private async loadUsers(q: PageQuery & { q?: string; status?: string }) {
     const { page, pageSize, offset } = paging(q);
     const where: SQL[] = [sql`TRUE`];
     if (q.q?.trim()) {
@@ -139,6 +161,7 @@ export class AdminService {
       return fam;
     });
     await this.endEverything(id, families);
+    await this.changed();
     this.logger.warn(`user ${target.id} suspended (${days ?? '∞'} days)`);
     return this.user(id);
   }
@@ -150,6 +173,7 @@ export class AdminService {
       await this.log(tx, actor, 'admin.user_unsuspend', id, { reason });
     });
     await this.profiles.invalidate(id);
+    await this.changed();
     return this.user(id);
   }
 
@@ -164,6 +188,7 @@ export class AdminService {
       return fam;
     });
     await this.endEverything(id, families);
+    await this.changed();
     return this.user(id);
   }
 
@@ -178,6 +203,7 @@ export class AdminService {
       await this.log(tx, actor, 'admin.user_restore', id, {});
     });
     await this.profiles.invalidate(id);
+    await this.changed();
     return this.user(id);
   }
 
@@ -189,6 +215,7 @@ export class AdminService {
       await this.log(tx, actor, 'admin.user_unhide', id, {});
     });
     await this.profiles.invalidate(id);
+    await this.changed();
     return this.user(id);
   }
 
@@ -208,7 +235,11 @@ export class AdminService {
 
   // ---------- reports ----------
 
-  async reports(q: PageQuery & { status?: string; reason?: string }) {
+  reports(q: PageQuery & { status?: string; reason?: string }) {
+    return this.cachedList('reports', q, () => this.loadReports(q));
+  }
+
+  private async loadReports(q: PageQuery & { status?: string; reason?: string }) {
     const { page, pageSize, offset } = paging(q);
     const where: SQL[] = [sql`TRUE`];
     if (q.status && q.status !== 'all') where.push(sql`r.status = ${q.status}::report_status`);
@@ -236,13 +267,19 @@ export class AdminService {
       }
       await this.log(tx, actor, `admin.report_${action}`, r.reportedId, { reportId, note });
     });
+    if (action === 'warn') await this.redis.invalidate(unreadKey(r.reportedId));
+    await this.changed();
     const res = await this.db.execute<ReportRow>(sql`${REPORT_SELECT} WHERE r.id = ${reportId}`);
     return toAdminReport(res.rows[0]);
   }
 
   // ---------- university requests ----------
 
-  async universityRequests(q: PageQuery & { status?: string }) {
+  universityRequests(q: PageQuery & { status?: string }) {
+    return this.cachedList('requests', q, () => this.loadUniversityRequests(q));
+  }
+
+  private async loadUniversityRequests(q: PageQuery & { status?: string }) {
     const { page, pageSize, offset } = paging(q);
     const filter = q.status && q.status !== 'all' ? eq(universityRequests.status, q.status as 'open') : undefined;
     const items = await this.db
@@ -274,6 +311,7 @@ export class AdminService {
       await tx.update(universityRequests).set({ status: 'actioned' }).where(eq(universityRequests.id, id));
       await this.log(tx, actor, 'admin.university_add', u.slug, { requestId: id, domains }, 'university');
     });
+    await this.changed();
     const [row] = await this.db.select().from(universityRequests).where(eq(universityRequests.id, id));
     return toRequest(row);
   }
@@ -289,6 +327,7 @@ export class AdminService {
       await this.log(tx, actor, 'admin.university_reject', id, {}, 'university_request');
       return out;
     });
+    await this.changed();
     return toRequest(row);
   }
 
